@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { BossKind } from '../sim/types';
 
 export const FACTION_COLORS = {
   blue: 0x1e88ff,
@@ -55,16 +56,48 @@ export interface BossRig {
   group: THREE.Group;
   hammerPivot: THREE.Group;
   bodyMaterials: THREE.MeshLambertMaterial[];
+  kind: BossKind;
 }
 
-export function createBossRig(): BossRig {
+export function createBossRig(kind: BossKind = 'hammer'): BossRig {
   const group = new THREE.Group();
-  const robeMat = new THREE.MeshLambertMaterial({ color: 0x4a2c72 });
-  const trimMat = new THREE.MeshLambertMaterial({ color: 0x8c5bd6 });
+  const robeColor =
+    kind === 'charger'
+      ? 0x7a2e2e
+      : kind === 'burn'
+        ? 0xb8401e
+        : kind === 'freeze'
+          ? 0x2b7ea8
+          : kind === 'meteor'
+            ? 0x4c4a3a
+            : 0x4a2c72;
+  const trimColor =
+    kind === 'charger'
+      ? 0xd9534f
+      : kind === 'burn'
+        ? 0xff8c1a
+        : kind === 'freeze'
+          ? 0x8cecff
+          : kind === 'meteor'
+            ? 0xd8b44a
+            : 0x8c5bd6;
+  const robeMat = new THREE.MeshLambertMaterial({ color: robeColor });
+  const trimMat = new THREE.MeshLambertMaterial({ color: trimColor });
   const skinMat = new THREE.MeshLambertMaterial({ color: 0xd9c5b2 });
   const headMat = new THREE.MeshLambertMaterial({ color: 0x3b3344 });
   const hammerHandleMat = new THREE.MeshLambertMaterial({ color: 0x6e4f32 });
-  const hammerHeadMat = new THREE.MeshLambertMaterial({ color: 0x474b54 });
+  const hammerHeadMat = new THREE.MeshLambertMaterial({
+    color:
+      kind === 'charger'
+        ? 0x5a3a35
+        : kind === 'burn'
+          ? 0xff5a1f
+          : kind === 'freeze'
+            ? 0x8ef0ff
+            : kind === 'meteor'
+              ? 0x8a6d2f
+              : 0x474b54,
+  });
 
   const addMesh = (
     parent: THREE.Object3D,
@@ -102,6 +135,24 @@ export function createBossRig(): BossRig {
   );
   addMesh(hammerPivot, new THREE.BoxGeometry(1.9, 1.3, 1.3), hammerHeadMat, 0, -2.4, 0.6);
 
+  if (kind === 'charger') {
+    addMesh(
+      group,
+      new THREE.ConeGeometry(0.45, 1.2, 6).rotateX(Math.PI / 2),
+      hammerHeadMat,
+      0,
+      1.2,
+      -1.2,
+    );
+  } else if (kind === 'burn') {
+    addMesh(group, new THREE.CylinderGeometry(0.35, 0.5, 0.5, 8), hammerHeadMat, 0, 4.6, 0);
+  } else if (kind === 'freeze') {
+    addMesh(group, new THREE.ConeGeometry(0.35, 0.9, 6), trimMat, -0.7, 4.5, 0);
+    addMesh(group, new THREE.ConeGeometry(0.35, 0.9, 6), trimMat, 0.7, 4.5, 0);
+  } else if (kind === 'meteor') {
+    addMesh(group, new THREE.BoxGeometry(0.25, 3.2, 0.25), hammerHandleMat, 0, 2.8, 0.9);
+  }
+
   group.scale.setScalar(1.3);
-  return { group, hammerPivot, bodyMaterials: [robeMat, trimMat, hammerHeadMat] };
+  return { group, hammerPivot, bodyMaterials: [robeMat, trimMat, hammerHeadMat], kind };
 }

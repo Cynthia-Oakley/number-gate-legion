@@ -54,6 +54,10 @@ export class GameRenderer {
   >();
   private readonly bossRigs = new Map<number, { rig: BossRig; lastHp: number; flash: number }>();
   private readonly warningCircles: THREE.Group[] = [];
+  private readonly chargeLanes: THREE.Mesh[] = [];
+  private readonly burnHazardMesh: THREE.InstancedMesh;
+  private readonly freezeHazardMesh: THREE.InstancedMesh;
+  private readonly meteorHazardMesh: THREE.InstancedMesh;
   private readonly bridgeMesh: THREE.Mesh;
   private readonly curbMeshes: THREE.Mesh[] = [];
   private readonly seamMeshes: THREE.Mesh[] = [];
@@ -218,7 +222,7 @@ export class GameRenderer {
       this.rings.push({ mesh, age: 0, life: 0.4, fromScale: 0.5, toScale: 3, active: false });
     }
 
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 8; i++) {
       const g = new THREE.Group();
       const fill = new THREE.Mesh(
         new THREE.CircleGeometry(1, 40),
@@ -252,6 +256,39 @@ export class GameRenderer {
       this.scene.add(group);
       this.corpses.push({ group, age: 0, active: false });
     }
+
+    for (let i = 0; i < 4; i++) {
+      const lane = new THREE.Mesh(
+        new THREE.PlaneGeometry(1, 1),
+        new THREE.MeshBasicMaterial({
+          color: 0xff3b30,
+          transparent: true,
+          opacity: 0.25,
+          depthWrite: false,
+        }),
+      );
+      lane.rotation.x = -Math.PI / 2;
+      lane.visible = false;
+      this.scene.add(lane);
+      this.chargeLanes.push(lane);
+    }
+
+    const mkHazardPool = (color: number, opacity: number) => {
+      const geo = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
+      const mesh = new THREE.InstancedMesh(
+        geo,
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }),
+        BALANCE.limits.maxHazards,
+      );
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      this.scene.add(mesh);
+      return mesh;
+    };
+    this.burnHazardMesh = mkHazardPool(0xff6a1a, 0.42);
+    this.freezeHazardMesh = mkHazardPool(0x6ad8ff, 0.48);
+    this.meteorHazardMesh = mkHazardPool(0xe63232, 0.32);
 
     window.addEventListener('resize', this.resize);
     this.resize();
@@ -499,8 +536,12 @@ export class GameRenderer {
     for (const b of world.bosses) {
       seen.add(b.id);
       let entry = this.bossRigs.get(b.id);
-      if (!entry) {
-        const rig = createBossRig();
+      if (!entry || entry.rig.kind !== b.kind) {
+        if (entry) {
+          this.scene.remove(entry.rig.group);
+          disposeTree(entry.rig.group, true, false);
+        }
+        const rig = createBossRig(b.kind);
         this.scene.add(rig.group);
         entry = { rig, lastHp: b.hp, flash: 0 };
         this.bossRigs.set(b.id, entry);
@@ -518,7 +559,7 @@ export class GameRenderer {
       let targetRot = -0.4;
       if (b.state === 'windup') {
         targetRot = -2.05;
-        if (circleIdx < this.warningCircles.length) {
+        if (b.kind === 'hammer' && circleIdx < this.warningCircles.length) {
           const cg = this.warningCircles[circleIdx++];
           cg.visible = true;
           cg.position.set(b.lockX, 0.05, b.lockZ);
@@ -542,6 +583,50 @@ export class GameRenderer {
     }
     for (let i = circleIdx; i < this.warningCircles.length; i++)
       this.warningCircles[i].visible = false;
+  }
+
+  private syncHazardsAndLanes(world: World): void {
+    let burnCount = 0;
+    let freezeCount = 0;
+    let meteorCount = 0;
+    for (const h of world.hazards) {
+      this.dummy.position.set(h.x, 0.03, h.z);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.set(h.radius, 1, h.radius);
+      this.dummy.updateMatrix();
+      if (h.kind === 'burn') {
+        if (burnCount < this.burnHazardMesh.instanceMatrix.count)
+          this.burnHazardMesh.setMatrixAt(burnCount++, this.dummy.matrix);
+      } else if (h.kind === 'freeze') {
+        if (freezeCount < this.freezeHazardMesh.instanceMatrix.count)
+          this.freezeHazardMesh.setMatrixAt(freezeCount++, this.dummy.matrix);
+      } else {
+        if (meteorCount < this.meteorHazardMesh.instanceMatrix.count)
+          this.meteorHazardMesh.setMatrixAt(meteorCount++, this.dummy.matrix);
+      }
+    }
+    this.burnHazardMesh.count = burnCount;
+    this.freezeHazardMesh.count = freezeCount;
+    this.meteorHazardMesh.count = meteorCount;
+    this.burnHazardMesh.instanceMatrix.needsUpdate = true;
+    this.freezeHazardMesh.instanceMatrix.needsUpdate = true;
+    this.meteorHazardMesh.instanceMatrix.needsUpdate = true;
+
+    const cc = world.config.bossKinds.charger;
+    const zSpan = cc.span + cc.backPad + cc.frontPad + 1;
+    let laneCount = 0;
+    for (const b of world.bosses) {
+      if (b.kind !== 'charger' || (b.state !== 'windup' && b.state !== 'active')) continue;
+      if (laneCount >= this.chargeLanes.length) break;
+      const lane = this.chargeLanes[laneCount++];
+      lane.visible = true;
+      lane.position.set(b.lockX, 0.04, b.lockZ - cc.backPad + zSpan / 2);
+      lane.scale.set(cc.width, zSpan, 1);
+      const mat = lane.material as THREE.MeshBasicMaterial;
+      mat.color.setHex(b.state === 'windup' ? 0xff3b30 : 0xff7a1a);
+      mat.opacity = b.state === 'windup' ? 0.24 : 0.36;
+    }
+    for (let i = laneCount; i < this.chargeLanes.length; i++) this.chargeLanes[i].visible = false;
   }
 
   render(world: World, dt: number, events: readonly SimEvent[]): void {
@@ -596,6 +681,7 @@ export class GameRenderer {
     this.syncGates(world);
     this.syncPillars(world, dt);
     this.syncBosses(world, dt);
+    this.syncHazardsAndLanes(world);
 
     for (let i = 0; i < this.pCount; i++) {
       this.plife[i] -= dt;
@@ -718,6 +804,10 @@ export class GameRenderer {
     }
     this.bossRigs.clear();
     for (const cg of this.warningCircles) cg.visible = false;
+    for (const lane of this.chargeLanes) lane.visible = false;
+    this.burnHazardMesh.count = 0;
+    this.freezeHazardMesh.count = 0;
+    this.meteorHazardMesh.count = 0;
     for (const r of this.rings) {
       r.active = false;
       r.mesh.visible = false;

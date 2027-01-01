@@ -63,6 +63,7 @@ export function cleanupDeadBosses(world: World): void {
     const boss: BossState = world.bosses[b];
     if (boss.hp <= 0) {
       world.events.push({ type: 'bossDie', x: boss.x, z: boss.z });
+      world.bossesKilled++;
       world.removeBossAt(b);
     }
   }

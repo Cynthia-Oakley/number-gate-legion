@@ -38,6 +38,14 @@ describe('几何体兵种工厂', () => {
     expect(rig.bodyMaterials.length).toBeGreaterThan(0);
   });
 
+  it('5 种 Boss rig 的 kind 与主色调色板互相可区分且默认 hammer 不变', () => {
+    expect(createBossRig().kind).toBe('hammer');
+    const kinds = ['hammer', 'charger', 'burn', 'freeze', 'meteor'] as const;
+    const colors = new Set(kinds.map((k) => createBossRig(k).bodyMaterials[0].color.getHex()));
+    expect(colors.size).toBeGreaterThanOrEqual(4);
+    for (const k of kinds) expect(createBossRig(k).kind).toBe(k);
+  });
+
   it('兵阶缩放与配色区分高阶兵种且 Lv1 保持基础阵营色', () => {
     expect(tierVisualScale(1)).toBe(1);
     expect(tierVisualScale(2)).toBeGreaterThan(1);
