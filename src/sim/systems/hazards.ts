@@ -1,5 +1,6 @@
 import type { HazardState } from '../types';
 import type { World } from '../world';
+import { maxBlueHp } from './squad';
 
 const deadScratch = new Uint8Array(4096);
 
@@ -75,19 +76,22 @@ function damageBlueCircle(
   return killed;
 }
 
+const burnDeadScratch = new Uint8Array(8192);
+
 export function updateHazards(dt: number, world: World): void {
-  const interval = world.config.bossKinds.burn.tickInterval;
+  const bcfg = world.config.bossKinds.burn;
+  const interval = bcfg.tickInterval;
+  const dueBurns: HazardState[] = [];
+
   for (let i = world.hazards.length - 1; i >= 0; i--) {
     const h = world.hazards[i];
     h.remaining -= dt;
 
     if (h.kind === 'burn') {
       h.tickTimer -= dt;
-      let guard = 0;
-      while (h.tickTimer <= 0 && guard < 8 && h.remaining + dt > 0) {
-        guard++;
-        h.tickTimer += interval;
-        if (world.blueCount > 0) damageBlueCircle(world, h.x, h.z, h.radius, h.damage);
+      if (h.tickTimer <= 0) {
+        h.tickTimer = interval;
+        if (h.remaining + dt > 0 && world.blueCount > 0) dueBurns.push(h);
       }
       if (h.remaining <= 0) world.hazards.splice(i, 1);
     } else if (h.kind === 'freeze') {
@@ -99,6 +103,38 @@ export function updateHazards(dt: number, world: World): void {
         world.events.push({ type: 'meteorBurst', x: h.x, z: h.z, radius: h.radius, killed });
         world.hazards.splice(i, 1);
       }
+    }
+  }
+
+  if (dueBurns.length > 0 && world.blueCount > 0) {
+    burnDeadScratch.fill(0, 0, world.blueCount);
+    const K = world.config.tier.mergeK;
+    let killed = 0;
+    let lostPower = 0;
+    for (let b = 0; b < world.blueCount; b++) {
+      let inAny = false;
+      for (const h of dueBurns) {
+        const dx = world.bx[b] - h.x;
+        const dz = world.bz[b] - h.z;
+        if (dx * dx + dz * dz <= h.radius * h.radius) {
+          inAny = true;
+          break;
+        }
+      }
+      if (!inAny) continue;
+      const maxHp = maxBlueHp(Math.max(1, world.btier[b] || 1), world.config);
+      world.bhp[b] -= maxHp * bcfg.hpTickRatio;
+      if (world.bhp[b] <= 0 && !burnDeadScratch[b]) {
+        burnDeadScratch[b] = 1;
+        killed++;
+        lostPower += K ** (Math.max(1, world.btier[b] || 1) - 1);
+        world.events.push({ type: 'mobDie', x: world.bx[b], z: world.bz[b], faction: 'blue' });
+      }
+    }
+    if (killed > 0) {
+      world.stats.hazardLostCount += killed;
+      world.stats.hazardLostPower += lostPower;
+      world.compactBlues(burnDeadScratch);
     }
   }
 }

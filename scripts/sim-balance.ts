@@ -43,7 +43,7 @@ const median = (nums: number[]) => {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
 
-console.log('=== 数字门军团 v0.3.0 · 关卡胜率矩阵与无尽生存矩阵仿真 ===');
+console.log('=== 数字门军团 v0.3.1 · 关卡胜率矩阵与无尽生存矩阵仿真 ===');
 console.log(
   `每格 ${seedsCount} 个 seed（关卡 1001+i / 无尽 5001+i），关卡限时 ${maxSeconds}s、无尽限时 ${endlessMaxSeconds}s，步长 1/30s\n`,
 );

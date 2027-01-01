@@ -23,7 +23,7 @@ function hazardWorld(mutate?: Parameters<typeof makeTestConfig>[0]) {
 }
 
 describe('灼烧火池生命周期与伤害', () => {
-  it('生成首跳不瞬烫，间隔后扣圈内蓝兵真实伤害且不污染蓝方 DPS，圈外不掉血', () => {
+  it('生成首跳不瞬烫，按比例慢慢烧最大生命（非固定高伤秒杀）且不污染蓝方 DPS，圈外不掉血', () => {
     const w = hazardWorld();
     w.spawnBlue(2, 0, 0);
     w.bx[0] = 0;
@@ -31,7 +31,11 @@ describe('灼烧火池生命周期与伤害', () => {
     w.bx[1] = 7;
     w.bz[1] = 7;
     w.bcool.fill(0.5);
-    const interval = w.config.bossKinds.burn.tickInterval;
+    const bcfg = w.config.bossKinds.burn;
+    const ratio = bcfg.hpTickRatio;
+    expect(ratio).toBeGreaterThan(0);
+    expect(ratio).toBeLessThan(0.5);
+    const interval = bcfg.tickInterval;
     const h = addHazard(w, {
       kind: 'burn',
       x: 0,
@@ -39,12 +43,11 @@ describe('灼烧火池生命周期与伤害', () => {
       radius: 3,
       remaining: 5,
       tickTimer: interval,
-      damage: 1.5,
+      damage: 999, // 旧固定伤害字段不再用于 burn 结算，防止高 slamDamage 放大成一击秒
     });
     expect(h).not.toBeNull();
     updateHazards(0.1, w);
     expect(w.bhp[0]).toBeCloseTo(w.config.archer.hp, 5);
-    // 直接 tick 推进但把蓝兵位置钉在原地防止移动
     for (let i = 0; i < Math.ceil((interval + 0.05) / DT); i++) {
       w.bx[0] = 0;
       w.bz[0] = 0;
@@ -53,16 +56,70 @@ describe('灼烧火池生命周期与伤害', () => {
       w.tick(DT, { dx: 0, dz: 0 });
       w.drainEvents();
     }
-    expect(w.bhp[0]).toBeCloseTo(w.config.archer.hp - 1.5, 4);
+    expect(w.bhp[0]).toBeCloseTo(w.config.archer.hp * (1 - ratio), 4);
     expect(w.bhp[1]).toBeCloseTo(w.config.archer.hp, 4);
-    expect(w.getRecentDps()).toBe(0); // 自身受伤不算蓝方输出 DPS
+    expect(w.getRecentDps()).toBe(0);
   });
 
-  it('多片火池重叠时各片独立结算，超出覆盖率上限拒绝新增返回 null', () => {
-    const w = hazardWorld((c) => (c.bossKinds.burn.maxCoverage = 0.1));
+  it('重叠火池不再重复叠伤：两片火池同节拍重叠覆盖时同一蓝兵只扣一份比例伤害', () => {
+    const w = hazardWorld();
     w.spawnBlue(1, 0, 0);
     w.bx[0] = 0;
     w.bz[0] = 0;
+    const bcfg = w.config.bossKinds.burn;
+    addHazard(w, {
+      kind: 'burn',
+      x: 0,
+      z: 0,
+      radius: 3,
+      remaining: 5,
+      tickTimer: 0.05,
+      damage: 50,
+    });
+    addHazard(w, {
+      kind: 'burn',
+      x: 0.3,
+      z: 0,
+      radius: 3,
+      remaining: 5,
+      tickTimer: 0.05,
+      damage: 50,
+    });
+    for (let i = 0; i < 6; i++) updateHazards(0.02, w);
+    const expectedHp = w.config.archer.hp * (1 - bcfg.hpTickRatio);
+    expect(w.bhp[0]).toBeCloseTo(expectedHp, 4);
+  });
+
+  it('满血低阶兵站火里前 2 跳不死而是慢慢烧血；高 slamDamage 下也不会一跳秒', () => {
+    const w = hazardWorld();
+    w.spawnBlue(1, 0, 0);
+    w.bx[0] = 0;
+    w.bz[0] = 0;
+    const bcfg = w.config.bossKinds.burn;
+    addHazard(w, {
+      kind: 'burn',
+      x: 0,
+      z: 0,
+      radius: 3,
+      remaining: 5,
+      tickTimer: 0.05,
+      damage: 9999,
+    });
+    const interval = bcfg.tickInterval;
+    // 推进约 1.2 秒（至少跨过两跳间隔，大步长不应单帧多跳）
+    for (let i = 0; i < 12; i++) updateHazards(0.1, w);
+    expect(w.blueCount).toBe(1);
+    expect(w.bhp[0]).toBeGreaterThan(0);
+    expect(w.bhp[0]).toBeLessThan(w.config.archer.hp);
+    expect(interval).toBeGreaterThan(0.3);
+    expect(bcfg.duration).toBeLessThan(4.5);
+    expect(bcfg.maxCoverage).toBeLessThanOrEqual(0.3);
+    expect(bcfg.patchCount).toBeLessThanOrEqual(3);
+    expect(bcfg.recover).toBeGreaterThan(w.config.boss.recover);
+  });
+
+  it('两片面积超覆盖率上限时拒绝新增返回 null', () => {
+    const w = hazardWorld((c) => (c.bossKinds.burn.maxCoverage = 0.1));
     const a = addHazard(w, {
       kind: 'burn',
       x: 0,
@@ -82,26 +139,7 @@ describe('灼烧火池生命周期与伤害', () => {
       damage: 1,
     });
     expect(a).not.toBeNull();
-    expect(b).toBeNull(); // 两片面积超过 0.06 覆盖率
-  });
-
-  it('多片独立结算扣血测试（默认覆盖率下重叠区域扣两份）', () => {
-    const w = hazardWorld();
-    w.spawnBlue(1, 0, 0);
-    w.bx[0] = 0;
-    w.bz[0] = 0;
-    addHazard(w, { kind: 'burn', x: 0, z: 0, radius: 3, remaining: 5, tickTimer: 0.05, damage: 1 });
-    addHazard(w, {
-      kind: 'burn',
-      x: 0.3,
-      z: 0,
-      radius: 3,
-      remaining: 5,
-      tickTimer: 0.05,
-      damage: 1,
-    });
-    for (let i = 0; i < 6; i++) updateHazards(0.02, w);
-    expect(w.bhp[0]).toBeLessThan(w.config.archer.hp - 1.5);
+    expect(b).toBeNull();
   });
 });
 

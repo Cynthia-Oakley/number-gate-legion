@@ -135,7 +135,7 @@ function spawnBurnOrFreezePatches(world: World, boss: BossState): void {
         radius,
         remaining: isBurn ? bk.burn.duration : bk.freeze.duration,
         tickTimer: isBurn ? bk.burn.tickInterval : 0,
-        damage: isBurn ? boss.slamDamage * bk.burn.damageMul : 0,
+        damage: 0,
       });
       placed = added !== null;
       if (!added) break;
@@ -252,7 +252,7 @@ export function updateBosses(dt: number, world: World): void {
         } else if (boss.kind === 'burn' || boss.kind === 'freeze') {
           spawnBurnOrFreezePatches(world, boss);
           boss.state = 'recover';
-          boss.timer = bcfg.recover;
+          boss.timer = boss.kind === 'burn' ? bk.burn.recover : bcfg.recover;
         } else {
           // charger 与 meteor 进入 active 技能执行期
           boss.state = 'active';

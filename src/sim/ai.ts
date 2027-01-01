@@ -41,12 +41,13 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), h
 
 function hazardCostNear(world: World, x: number, az: number): number {
   const fallTime = world.config.bossKinds.meteor.fallTime;
+  const bcfg = world.config.bossKinds.burn;
   let c = 0;
   for (const h of world.hazards) {
     if (h.remaining <= 0) continue;
     const near = Math.min(Math.hypot(x - h.x, az - h.z), Math.hypot(x - h.x, az + 1.8 - h.z));
     if (h.kind === 'burn') {
-      if (near <= h.radius + 0.5) c += 110 + 40 * clamp(h.remaining / 2, 0, 1);
+      if (near <= h.radius + 0.5) c += bcfg.hpTickRatio * 210 + 12 * clamp(h.remaining / 2, 0, 1);
     } else if (h.kind === 'meteor') {
       const urgency = 1 - clamp(h.remaining / Math.max(0.05, fallTime), 0, 1) + 0.3;
       if (near <= h.radius + 0.5) c += 110 + 70 * urgency;
@@ -334,7 +335,7 @@ export function createBot(kind: BotKind, seed = 1): (world: World, dt?: number) 
     }
 
     const xs = sampleCandidateXs(world, 25);
-    const smartX = bestScoredX(world, xs, 0.088, 0.075, 0, rng);
+    const smartX = bestScoredX(world, xs, 0.065, 0.09, 0, rng);
     return moveTowardX(world, smartX, safeDt);
   };
 }
