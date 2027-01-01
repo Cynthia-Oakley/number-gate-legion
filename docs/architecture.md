@@ -34,6 +34,18 @@
 - 箭矢：SoA 池（容量 `MAX_ARROWS`），字段 `x, z, vx, vz, age, reservedTargetId, reservationActive`（外加目标类型编码或统一句柄 id）。箭矢在发射瞬间朝选定目标方向解算 `(vx, vz)` 后**沿直线匀速飞行、不追踪目标**；每 tick 用上一位置到新位置的线段与候选碰撞体（红兵圆、Boss 圆、石柱 AABB）做扫掠相交检测，取最早交点结算一次伤害后回收箭矢。寿命 `age >= lifetime` 时回收并释放预约。预约释放遵循 `design.md` 6.1 的幂等 O(1) 规则：原目标仍存活才执行 `target.incomingReservations = max(0, target.incomingReservations - d)`，原目标死亡时其计数已清零，在途箭仅将自身 `reservationActive` 置 false，绝不重复扣减。
 - 门、石柱、Boss 数量少，用普通 TS 对象数组（几十到一百个以内）即可，不必强上 TypedArray。
 
+## 2.1 单 tick 固定执行顺序（World.tick）
+
+1. `phase !== 'playing'` 直接返回（结束后世界冻结）；否则 `time += dt`。
+2. `updateMovement`（锚点限速与边界、石柱推出、槽位跟随）。
+3. `updateGates`（个体接触门牌触发一次并销毁）。
+4. `updateCombat`（红兵追击移动 → 蓝兵索敌射击 → 箭矢扫掠命中/破柱/清理死亡 Boss → 近战原子配对）。
+5. 若蓝兵仍存活：`updateBosses`（approach / windup / recover，slam 内部即时结算）。
+6. 若蓝兵仍存活：`updateWaves`（最终波 Boss 全灭且蓝兵存活立即胜利；非最终波要求无 Boss 且全场红兵 ≤ 清场阈值才进间歇并清理残兵；`maxWaves <= 0` 为不启用波次推进的沙盒测试模式）。
+7. 若 `blueCount <= 0` 且 `phase === 'playing'`：置 `defeat` 并发一次 `gameOver(false)`（即“同归于尽算输、活着赢下 Boss 算赢”）。
+
+事件生命周期：`tick` 开头**不清空** `events`；调用方在每个 tick 后调用 `drainEvents()` 取走并清空队列（主循环跨多个 substep 汇总成 `frameEvents` 交给渲染与音频），避免补帧时吞掉中间 tick 的事件。
+
 ## 3. 事件与表现解耦
 - `world.tick(dt)` 返回/累积本 tick 产生的离散 `SimEvent[]`（例如 `{ type: 'gate', x, z, value }`、`{ type: 'mobDie', x, z, faction }`、`{ type: 'slam', x, z, radius }`、`{ type: 'pillarBreak', x, z }`、`{ type: 'bossDie', x, z }`）。
 - 模拟结束后立即清空队列交给渲染层与音频层消费：渲染层据事件触发粒子爆发、白框高亮、地面光环、镜头震动；音频层据事件播放合成音效并做每帧限频（例如射击音每 50ms 最多触发一次，按同时射击人数微调音量/音高）。

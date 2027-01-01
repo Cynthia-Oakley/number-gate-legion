@@ -7,6 +7,7 @@ export function makeTestLevel(overrides: Partial<LevelConfig> = {}): LevelConfig
   base.pillars = [];
   base.mobGroups = [];
   base.firstBoss = { x: 0, z: 400, hp: 100000, escort: 0 };
+  base.maxWaves = 0;
   return { ...base, ...overrides };
 }
 
