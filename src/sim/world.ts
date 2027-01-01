@@ -183,9 +183,24 @@ export class World {
       seedValue = optionsOrLevel.seed ?? levelSeed(levelNumber);
       seed = seedValue;
       config = optionsOrLevel.config ?? BALANCE;
-      levelCfg = optionsOrLevel.levelConfig
-        ? structuredClone(optionsOrLevel.levelConfig)
-        : generateLevelConfig(levelNumber, seedValue, curve);
+      if (optionsOrLevel.levelConfig) {
+        levelCfg = structuredClone(optionsOrLevel.levelConfig);
+      } else if (runMode === 'endless') {
+        levelCfg = {
+          name: '无尽模式',
+          themeId: 'endless',
+          themeName: '无尽远征',
+          initialBlue: initialBluePower(1, curve),
+          anchorStart: { x: 0, z: 2 },
+          bounds: { minX: -9, maxX: 9 },
+          segments: [
+            generateEndlessSegment(1, seedValue, curve, config),
+            generateEndlessSegment(2, seedValue, curve, config),
+          ],
+        };
+      } else {
+        levelCfg = generateLevelConfig(levelNumber, seedValue, curve);
+      }
       weaponLevel = initialWeaponLevel(levelNumber, curve);
       canonicalInitialPower = initialBluePower(levelNumber, curve);
     }

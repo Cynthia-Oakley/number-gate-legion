@@ -153,6 +153,7 @@ export interface SegmentBuildContext {
   addScale: number;
   pillarScale: number;
   forceSingleBoss: boolean;
+  singleChanceOverride?: number;
   isIntro: boolean;
   finale: 'hammer' | 'boss' | 'elite' | null;
   idSalt: number;
@@ -367,7 +368,8 @@ export function buildSegmentContent(ctx: SegmentBuildContext): SegmentDef {
   if (isBossSegment) {
     let bossCount = ctx.forceSingleBoss || ctx.isIntro ? 1 : 0;
     if (bossCount === 0) {
-      bossCount = rng() < theme.singleBossChance ? 1 : 2;
+      const sc = ctx.singleChanceOverride ?? theme.singleBossChance;
+      bossCount = rng() < sc ? 1 : 2;
     }
     if (ctx.finale === 'elite' && !ctx.isIntro) bossCount = 2;
     const picked: BossKind[] = [];
@@ -485,19 +487,38 @@ export function generateEndlessSegment(
   curve: LevelCurveConfig,
   _config: BalanceConfig = BALANCE,
 ): SegmentDef {
-  const idx = Math.max(1, Math.floor(index));
+  const idx = Math.max(1, Math.floor(Number.isFinite(index) ? index : 1));
   const rng = createRng(hashCombine(baseSeed, idx));
   const L = curve.endlessSegmentLength;
   const es = curve.endlessGrowth ** (idx - 1);
-  const themeSpan = Math.max(1, curve.themeSpanSegments);
-  const spanIndex = Math.floor((idx - 1) / themeSpan);
-  const theme = LEVEL_THEMES[1 + (spanIndex % (LEVEL_THEMES.length - 1))];
-  const kind: SegmentKind =
-    idx % curve.milestoneSegments === 0
-      ? 'supply'
-      : idx <= 2
-        ? 'boss'
-        : pickWeightedKind({ ambush: 0.34, boss: 0.48, elite: 0.18 }, rng);
+  const themeSpan = Math.max(1, Math.floor(curve.themeSpanSegments));
+  const theme =
+    LEVEL_THEMES[1 + (Math.floor((idx - 1) / themeSpan) % (LEVEL_THEMES.length - 1))] ??
+    LEVEL_THEMES[0];
+
+  let kind: SegmentKind;
+  if (idx === 1) {
+    kind = 'ambush';
+  } else if (idx === 2) {
+    kind = 'boss';
+  } else if (idx % Math.max(1, curve.milestoneSegments) === 0) {
+    kind = 'supply';
+  } else {
+    kind = pickWeightedKind(
+      {
+        ambush: curve.endlessAmbushWeight,
+        boss: curve.endlessBossWeight,
+        elite: idx >= curve.endlessEliteMinIndex ? curve.endlessEliteWeight : 0,
+      },
+      rng,
+    );
+  }
+
+  const singleChance = Math.max(
+    curve.endlessMinSingleChance,
+    curve.endlessBaseSingleChance - curve.endlessSingleChanceDecay * (idx - 2),
+  );
+
   return buildSegmentContent({
     kind,
     index: idx,
@@ -506,16 +527,14 @@ export function generateEndlessSegment(
     curve,
     theme,
     rng,
-    baseHp: Math.max(1, Math.round(curve.bossHpBase * es)),
-    baseRedBudget: Math.max(1, Math.round(curve.redBudgetBase * es)),
-    baseReinforce: Math.max(1, Math.round(curve.reinforceBudgetBase * es)),
-    slamDamage: Math.max(
-      1,
-      Math.round(curve.slamDamageBase * curve.endlessGrowth ** ((idx - 1) * 0.5)),
-    ),
+    baseHp: curve.bossHpBase * es,
+    baseRedBudget: curve.redBudgetBase * es,
+    baseReinforce: curve.reinforceBudgetBase * es,
+    slamDamage: curve.slamDamageBase * curve.endlessSlamGrowth ** (idx - 1),
     addScale: curve.endlessAddGrowth ** (idx - 1),
     pillarScale: es,
     forceSingleBoss: idx <= 2,
+    singleChanceOverride: singleChance,
     isIntro: false,
     finale: null,
     idSalt: 5000 + (idx % 1000),

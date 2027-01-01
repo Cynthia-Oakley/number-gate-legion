@@ -1,6 +1,7 @@
-import { BALANCE } from '../config/balance';
+import type { RunMode } from '../sim/types';
 import type { World } from '../sim/world';
 import { formatPower, projectileShortName } from './format';
+import type { EndlessBest } from './progress';
 
 export interface HudCallbacks {
   onStart: () => void;
@@ -8,9 +9,17 @@ export interface HudCallbacks {
   onResume: () => void;
   onPause: () => void;
   onSelectDelta: (delta: number) => void;
+  onSelectRunMode: (mode: RunMode) => void;
   onNextLevel: () => void;
   onBackToMenu: () => void;
   onToggleMute: () => void;
+}
+
+export interface HudExtra {
+  runMode: RunMode;
+  themeName: string;
+  endlessBest: EndlessBest;
+  endlessNewRecord?: boolean;
 }
 
 export class Hud {
@@ -34,6 +43,11 @@ export class Hud {
   private readonly endStats: HTMLElement;
   private readonly menuLevelLabel: HTMLElement;
   private readonly menuMaxCleared: HTMLElement;
+  private readonly menuThemeLabel: HTMLElement;
+  private readonly endlessInfo: HTMLElement;
+  private readonly selector: HTMLDivElement;
+  private readonly levelsModeBtn: HTMLButtonElement;
+  private readonly endlessModeBtn: HTMLButtonElement;
   private readonly endLevelLine: HTMLElement;
   private readonly endHint: HTMLElement;
   private readonly endNextBtn: HTMLButtonElement;
@@ -140,13 +154,29 @@ export class Hud {
       <p class="ng-subtitle">NUMBER GATE LEGION · 开源独立实现</p>
       <div class="ng-tips">
         <div><span class="ng-tip-chip" style="background:#1685f5">横向选门</span>只左右移动自动前进，吃 <b>+N</b> 加人、<b>×m</b> 翻倍</div>
-        <div><span class="ng-tip-chip" style="background:#8a8478">直线箭雨</span>箭只向正前方直射，站在 <b>3 / 799</b> 石柱或 Boss 正后方对齐输出</div>
-        <div><span class="ng-tip-chip" style="background:#d92d20">躲开红圈</span>大锤 Boss 蓄力 ${BALANCE.boss.windup} 秒，纯左右横移跑出红圈</div>
+        <div><span class="ng-tip-chip" style="background:#8a8478">直线箭雨</span>箭只向正前方直射不索敌，武器门切换烈焰/寒冰/穿透弹种</div>
+        <div><span class="ng-tip-chip" style="background:#d92d20">躲开危险</span>跑出大锤红圈、冲撞红道与火池落石圈，冰面减速尽快离开</div>
       </div>
       <div style="font-size:13px;color:#6b707b;margin-bottom:12px">左右拖动或 A/D、←/→ 横移（自动前进） · R 重开 · Esc 暂停</div>
-      <div id="ng-level-tip" style="font-size:12px;color:#1685f5;margin-bottom:10px">青色武器门升级多重箭 · 超编自动合成升阶</div>
     `;
+
+    const runModeRow = document.createElement('div');
+    runModeRow.className = 'ng-run-mode-row';
+    this.levelsModeBtn = document.createElement('button');
+    this.levelsModeBtn.className = 'ng-btn-small ng-run-mode-btn active';
+    this.levelsModeBtn.dataset.runMode = 'levels';
+    this.levelsModeBtn.textContent = '关卡挑战';
+    this.levelsModeBtn.addEventListener('click', () => this.callbacks.onSelectRunMode('levels'));
+    this.endlessModeBtn = document.createElement('button');
+    this.endlessModeBtn.className = 'ng-btn-small ng-run-mode-btn';
+    this.endlessModeBtn.dataset.runMode = 'endless';
+    this.endlessModeBtn.textContent = '无尽模式';
+    this.endlessModeBtn.addEventListener('click', () => this.callbacks.onSelectRunMode('endless'));
+    runModeRow.append(this.levelsModeBtn, this.endlessModeBtn);
+    menuCard.appendChild(runModeRow);
+
     const selector = document.createElement('div');
+    this.selector = selector;
     selector.className = 'ng-level-selector';
     const prevBtn = document.createElement('button');
     prevBtn.className = 'ng-btn-small ng-level-btn';
@@ -167,6 +197,15 @@ export class Hud {
     lvWrap.append(this.menuLevelLabel, this.menuMaxCleared);
     selector.append(prevBtn, lvWrap, nextSelBtn);
     menuCard.appendChild(selector);
+
+    this.menuThemeLabel = document.createElement('div');
+    this.menuThemeLabel.className = 'ng-menu-theme-label';
+    menuCard.appendChild(this.menuThemeLabel);
+
+    this.endlessInfo = document.createElement('div');
+    this.endlessInfo.className = 'ng-endless-info';
+    this.endlessInfo.style.display = 'none';
+    menuCard.appendChild(this.endlessInfo);
 
     const startBtn = document.createElement('button');
     startBtn.className = 'ng-btn-primary';
@@ -255,18 +294,35 @@ export class Hud {
     fps: number,
     runDuration: number,
     maxClearedLevel = 0,
+    extra?: HudExtra,
   ): void {
+    const menuRunMode = extra?.runMode ?? world.runMode;
+    const endlessBest = extra?.endlessBest ?? { bestSegment: 0, bestBossKills: 0 };
+
     this.menuOverlay.style.display = mode === 'menu' ? 'flex' : 'none';
+    this.levelsModeBtn.classList.toggle('active', menuRunMode === 'levels');
+    this.endlessModeBtn.classList.toggle('active', menuRunMode === 'endless');
+    this.selector.style.display = menuRunMode === 'endless' ? 'none' : 'flex';
+    this.menuThemeLabel.style.display = menuRunMode === 'endless' ? 'none' : 'block';
+    this.endlessInfo.style.display = menuRunMode === 'endless' ? 'block' : 'none';
     this.menuLevelLabel.textContent = `第 ${world.levelNumber} 关`;
     this.menuMaxCleared.textContent =
       maxClearedLevel > 0 ? `最高通关：第 ${maxClearedLevel} 关` : '自由选关 · 挑战任意关卡';
+    this.menuThemeLabel.textContent = `主题：${extra?.themeName || world.level.themeName || ''}`;
+    this.endlessInfo.innerHTML =
+      `<div class="ng-menu-level-label" style="font-size:20px;margin-bottom:6px">无尽远征 · 每局随机地图与 Boss</div>` +
+      `<div class="ng-label">最佳纪录：第 ${endlessBest.bestSegment} 段 · 击败 Boss ${endlessBest.bestBossKills} 只</div>`;
+
     this.pauseOverlay.style.display = mode === 'paused' ? 'flex' : 'none';
     this.endOverlay.style.display = mode === 'over' ? 'flex' : 'none';
     this.pauseBtn.style.display = mode === 'menu' ? 'none' : '';
     this.pauseBtn.textContent = mode === 'paused' ? '继续' : '暂停';
 
     this.countEl.textContent = formatPower(world.blueEquivalent);
-    const waveText = `第 ${world.levelNumber} 关 · 段 ${world.currentSegment}/${world.level.segments.length}`;
+    const isEndlessRun = world.runMode === 'endless';
+    const waveText = isEndlessRun
+      ? `无尽 · 第 ${world.currentSegment} 段 · Boss ${world.bossesKilled}`
+      : `第 ${world.levelNumber} 关 · 段 ${world.currentSegment}/${world.level.segments.length}`;
     this.waveEl.textContent =
       world.segmentPhase === 'intermission' ? `${waveText} · 整备中` : waveText;
     this.peakEl.textContent = `模型 ${world.blueCount}/${world.config.limits.blueSlotCap} · ${projectileShortName(world.weaponKind)} Lv.${world.weaponLevel}`;
@@ -301,13 +357,19 @@ export class Hud {
       this.endOverlay.className = win ? 'ng-overlay victory' : 'ng-overlay defeat';
       this.endRibbon.className = win ? 'ng-ink-ribbon ng-ribbon-gold' : 'ng-ink-ribbon';
       this.endRibbon.textContent = win ? '大破敌军' : '失败';
-      this.endLevelLine.textContent = win
-        ? `第 ${world.levelNumber} 关 通关 · 剩余武器 Lv.${world.weaponLevel}`
-        : `第 ${world.levelNumber} 关 · 止步于第 ${world.currentSegment} 段`;
-      this.endNextBtn.style.display = win ? 'block' : 'none';
+      if (isEndlessRun) {
+        this.endLevelLine.textContent = `坚持到第 ${world.currentSegment} 段 · 击败 Boss ${world.bossesKilled} 只 · 用时 ${runDuration.toFixed(1)}s${extra?.endlessNewRecord ? ' [新纪录]' : ''}`;
+      } else {
+        this.endLevelLine.textContent = win
+          ? `第 ${world.levelNumber} 关 通关 · 剩余武器 Lv.${world.weaponLevel}`
+          : `第 ${world.levelNumber} 关 · 止步于第 ${world.currentSegment} 段`;
+      }
+      this.endNextBtn.style.display = win && !isEndlessRun ? 'block' : 'none';
       this.endHint.textContent = win
         ? '点「下一关」继续，或点六边形重玩本关'
-        : '点击重开  或  按 R';
+        : isEndlessRun
+          ? '点六边形换一局新随机 · 或按 R'
+          : '点击重开  或  按 R';
       this.endStats.style.display = win ? 'grid' : 'none';
       if (win) {
         this.endStats.innerHTML = `

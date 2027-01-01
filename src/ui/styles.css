@@ -321,3 +321,35 @@ body {
   margin-top: 10px;
   padding: 8px 18px;
 }
+
+.ng-btn-small.active {
+  background: #1685f5;
+  border-color: #1685f5;
+  color: #ffffff;
+}
+
+.ng-run-mode-row {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin: 0 0 14px;
+}
+
+.ng-run-mode-btn {
+  font-size: 14px;
+  padding: 7px 18px;
+}
+
+.ng-menu-theme-label {
+  margin: -8px 0 16px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #1685f5;
+}
+
+.ng-endless-info {
+  margin: -4px 0 18px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(22, 133, 245, 0.08);
+}

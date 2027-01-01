@@ -41,6 +41,14 @@ export interface LevelCurveConfig {
   eliteReinforceMul: number;
   endlessGrowth: number;
   endlessAddGrowth: number;
+  endlessSlamGrowth: number;
+  endlessBaseSingleChance: number;
+  endlessSingleChanceDecay: number;
+  endlessMinSingleChance: number;
+  endlessAmbushWeight: number;
+  endlessBossWeight: number;
+  endlessEliteWeight: number;
+  endlessEliteMinIndex: number;
   endlessSingleBossChance: number;
   milestoneSegments: number;
   themeSpanSegments: number;
@@ -102,7 +110,15 @@ export const LEVEL_CURVE: LevelCurveConfig = {
   eliteBossHpMul: 1.2,
   eliteReinforceMul: 1.2,
   endlessGrowth: 1.26,
-  endlessAddGrowth: 1.16,
+  endlessAddGrowth: 1.2,
+  endlessSlamGrowth: 1.12,
+  endlessBaseSingleChance: 0.65,
+  endlessSingleChanceDecay: 0.02,
+  endlessMinSingleChance: 0.3,
+  endlessAmbushWeight: 3,
+  endlessBossWeight: 5,
+  endlessEliteWeight: 2,
+  endlessEliteMinIndex: 6,
   endlessSingleBossChance: 0.62,
   milestoneSegments: 6,
   themeSpanSegments: 4,
