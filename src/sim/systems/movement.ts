@@ -51,22 +51,14 @@ function pushOutOfAlivePillars(
 export function updateMovement(dt: number, input: InputCommand, world: World): void {
   const maxStep = world.config.controls.moveSpeed * dt;
   let dx = Number.isFinite(input.dx) ? input.dx : 0;
-  let dz = Number.isFinite(input.dz) ? input.dz : 0;
-  const len = Math.hypot(dx, dz);
-  if (len > maxStep && len > 0) {
-    dx = (dx / len) * maxStep;
-    dz = (dz / len) * maxStep;
-  }
-  if (world.config.controls.autoAdvance) dz += world.config.controls.autoAdvanceSpeed * dt;
+  dx = Math.max(-maxStep, Math.min(maxStep, dx));
 
   const b = world.level.bounds;
-  const minZ = -1e9;
-  const maxZ = 1e9;
-  let ax = Math.min(Math.max(world.anchorX + dx, b.minX), b.maxX);
-  let az = Math.min(Math.max(world.anchorZ + dz, minZ), maxZ);
-  const pushedAnchor = pushOutOfAlivePillars(ax, az, 1, world.pillars);
-  ax = Math.min(Math.max(pushedAnchor.x, b.minX), b.maxX);
-  az = Math.min(Math.max(pushedAnchor.z, minZ), maxZ);
+  const ax = Math.min(Math.max(world.anchorX + dx, b.minX), b.maxX);
+  let az =
+    world.anchorZ +
+    (world.config.controls.autoAdvance ? world.config.controls.autoAdvanceSpeed * dt : 0);
+  if (world.anchorHoldZ !== null) az = Math.min(az, world.anchorHoldZ);
   world.anchorX = ax;
   world.anchorZ = az;
 
@@ -93,6 +85,6 @@ export function updateMovement(dt: number, input: InputCommand, world: World): v
     }
     const pushed = pushOutOfAlivePillars(nx, nz, sr, world.pillars);
     world.bx[i] = Math.min(Math.max(pushed.x, b.minX - 0.5), b.maxX + 0.5);
-    world.bz[i] = Math.max(pushed.z, -1e9);
+    world.bz[i] = pushed.z;
   }
 }
