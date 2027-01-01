@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LEVEL_1 } from '../src/config/levels';
 import { computeGateCount } from '../src/sim/systems/gates';
 import { World } from '../src/sim/world';
 import { makeTestConfig, makeTestLevel } from './helpers';
@@ -32,6 +33,12 @@ describe('锚点移动与边界/石柱阻挡', () => {
     for (let i = 0; i < 60; i++) world.tick(DT, { dx: 0, dz: 20 });
     expect(world.anchorZ).toBeGreaterThan(6);
   });
+});
+
+it('场上有 Boss 时锚点 Z 不能甩开 Boss 太远', () => {
+  const world = new World(makeTestLevel({ firstBoss: { x: 0, z: 40, hp: 99999, escort: 0 } }), 4);
+  for (let i = 0; i < 300; i++) world.tick(DT, { dx: 0, dz: 100 });
+  expect(world.anchorZ).toBeLessThanOrEqual(40 + 14.01);
 });
 
 describe('数字门运算与单次触发', () => {
@@ -79,5 +86,18 @@ describe('数字门运算与单次触发', () => {
     world.bz[1] = 0.1;
     world.tick(DT, { dx: 0, dz: 0 });
     expect(world.blueCount).toBe(initial + 10);
+  });
+});
+
+describe('坐标朝向约定（屏幕左 = 世界 +X）', () => {
+  it('左路 3 血小门与蓝 +1 门链在 +X（屏幕左），右路 799 墙与 +99 金门在 -X（屏幕右）', () => {
+    const p3 = LEVEL_1.pillars.find((p) => p.hp === 3);
+    const p799 = LEVEL_1.pillars.find((p) => p.hp === 799);
+    const plusOne = LEVEL_1.gates.filter((g) => g.value === 1);
+    const plus99 = LEVEL_1.gates.find((g) => g.value === 99);
+    expect(p3?.x).toBeGreaterThan(0);
+    expect(p799?.x).toBeLessThan(0);
+    expect(plusOne.every((g) => g.x > 0)).toBe(true);
+    expect(plus99?.x).toBeLessThan(0);
   });
 });

@@ -21,6 +21,8 @@ interface Candidate {
   kind: CandidateKind;
   index: number;
   distSq: number;
+  tx: number;
+  tz: number;
 }
 
 function pillarAabb(p: PillarState): [number, number, number, number] {
@@ -56,47 +58,65 @@ function acquireTarget(world: World, i: number): Candidate | null {
   const sx = world.bx[i];
   const sz = world.bz[i];
   const rangeSq = world.config.archer.range * world.config.archer.range;
-  const cosCone = Math.cos((world.config.archer.coneHalfAngleDeg * Math.PI) / 180);
+  const coneRad = (world.config.archer.coneHalfAngleDeg * Math.PI) / 180;
 
   let best: Candidate | null = null;
   const consider = (
     kind: CandidateKind,
     index: number,
-    tx: number,
-    tz: number,
-    tRadius: number,
+    centerX: number,
+    centerZ: number,
+    aimX: number,
+    aimZ: number,
+    targetSpan: number,
     pillarIdx: number,
   ) => {
-    const dx = tx - sx;
-    const dz = tz - sz;
+    const dx = centerX - sx;
+    const dz = centerZ - sz;
     const distSq = dx * dx + dz * dz;
     if (distSq > rangeSq || dz <= 0) return;
     const dist = Math.sqrt(distSq);
-    if (dz < cosCone * dist) return;
-    if (!isTargetVisible(world, sx, sz, tx, tz, pillarIdx, kind, tRadius)) return;
+    const slack = Math.asin(Math.min(1, targetSpan / Math.max(dist, targetSpan + 1e-4)));
+    if (Math.atan2(Math.abs(dx), dz) > coneRad + slack) return;
+    if (!isTargetVisible(world, sx, sz, aimX, aimZ, pillarIdx, kind, targetSpan)) return;
+    const aimDx = aimX - sx;
+    const aimDz = aimZ - sz;
+    const aimDistSq = aimDx * aimDx + aimDz * aimDz;
     if (
       !best ||
-      distSq < best.distSq - 1e-6 ||
-      (Math.abs(distSq - best.distSq) <= 1e-6 && kind < best.kind)
+      aimDistSq < best.distSq - 1e-6 ||
+      (Math.abs(aimDistSq - best.distSq) <= 1e-6 && kind < best.kind)
     ) {
-      best = { kind, index, distSq };
+      best = { kind, index, distSq: aimDistSq, tx: aimX, tz: aimZ };
     }
   };
 
   for (let j = 0; j < world.redCount; j++) {
     if (world.rhp[j] <= 0) continue;
     if ((world.redReservations.get(world.ruid[j]) ?? 0) >= world.rhp[j] - 1e-6) continue;
-    consider(1, j, world.rx[j], world.rz[j], world.config.red.hitRadius, -1);
+    consider(
+      1,
+      j,
+      world.rx[j],
+      world.rz[j],
+      world.rx[j],
+      world.rz[j],
+      world.config.red.hitRadius,
+      -1,
+    );
   }
   for (let b = 0; b < world.bosses.length; b++) {
     const boss = world.bosses[b];
     if (boss.hp <= 0) continue;
-    consider(2, b, boss.x, boss.z, world.config.boss.bodyRadius, -1);
+    consider(2, b, boss.x, boss.z, boss.x, boss.z, world.config.boss.bodyRadius, -1);
   }
   for (let p = 0; p < world.pillars.length; p++) {
     const pillar = world.pillars[p];
     if (!pillar.alive) continue;
-    consider(3, p, pillar.x, pillar.z, pillar.width * 0.4, p);
+    const halfW = pillar.width / 2;
+    const aimX = Math.min(Math.max(sx, pillar.x - halfW + 0.25), pillar.x + halfW - 0.25);
+    const aimZ = pillar.z - pillar.depth / 2;
+    consider(3, p, pillar.x, pillar.z, aimX, aimZ, halfW * 0.9, p);
   }
   return best;
 }
@@ -112,15 +132,8 @@ export function updateBlueShooting(dt: number, world: World): void {
       world.bcool[i] = 0;
       continue;
     }
-    let tx: number;
-    let tz: number;
-    if (target.kind === 1) tx = world.rx[target.index];
-    else if (target.kind === 2) tx = world.bosses[target.index].x;
-    else tx = world.pillars[target.index].x;
-
-    if (target.kind === 1) tz = world.rz[target.index];
-    else if (target.kind === 2) tz = world.bosses[target.index].z;
-    else tz = world.pillars[target.index].z;
+    const tx = target.tx;
+    const tz = target.tz;
 
     const vx = tx - world.bx[i];
     const vz = tz - world.bz[i];
@@ -256,22 +269,31 @@ export function updateArrows(dt: number, world: World): void {
 }
 
 export function updateRedMovement(dt: number, world: World): void {
-  const maxR = world.config.limits.red;
   for (let i = 0; i < world.redCount; i++) {
-    if (i >= maxR) break;
     const dx = world.anchorX - world.rx[i];
     const dz = world.anchorZ - world.rz[i];
     const distToAnchor = Math.hypot(dx, dz);
     if (!world.rengaged[i]) {
-      if (distToAnchor <= world.ractivation[i]) world.rengaged[i] = 1;
-      else continue;
+      const homeDist = Math.hypot(world.anchorX - world.rhomeX[i], world.anchorZ - world.rhomeZ[i]);
+      if (homeDist <= world.ractivation[i] || distToAnchor <= 2.0) {
+        world.rengaged[i] = 1;
+      } else {
+        continue;
+      }
     }
-    if (distToAnchor <= world.config.red.meleeRange * 0.7) continue;
+    if (distToAnchor <= world.config.red.meleeRange * 0.7 && !world.rguard[i]) continue;
     const uid = world.ruid[i];
-    const spreadX = (hash01(uid * 3 + 1) - 0.5) * 5.0;
-    const spreadZ = (hash01(uid * 3 + 2) - 0.5) * 4.0;
-    const tx = world.anchorX + spreadX;
-    const tz = world.anchorZ + spreadZ;
+    let tx = world.anchorX + (hash01(uid * 3 + 1) - 0.5) * 5.0;
+    let tz = world.anchorZ + (hash01(uid * 3 + 2) - 0.5) * 4.0;
+    if (world.rguard[i]) {
+      const leash = world.config.red.guardLeash;
+      tz = Math.min(Math.max(tz, world.rhomeZ[i] - leash), world.rhomeZ[i] + 3);
+      tx = Math.min(Math.max(tx, world.rhomeX[i] - 6), world.rhomeX[i] + 6);
+      const dtHome = Math.hypot(tx - world.rx[i], tz - world.rz[i]);
+      if (dtHome < 0.2 && distToAnchor > 6) continue;
+    } else if (distToAnchor <= world.config.red.meleeRange * 0.7) {
+      continue;
+    }
     const vx = tx - world.rx[i];
     const vz = tz - world.rz[i];
     const d = Math.hypot(vx, vz);

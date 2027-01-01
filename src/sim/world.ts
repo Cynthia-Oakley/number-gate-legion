@@ -59,7 +59,9 @@ export class World {
   readonly ruid: Int32Array;
   readonly rengaged: Uint8Array;
   readonly rhomeZ: Float32Array;
+  readonly rhomeX: Float32Array;
   readonly ractivation: Float32Array;
+  readonly rguard: Uint8Array;
 
   readonly ax: Float32Array;
   readonly az: Float32Array;
@@ -105,7 +107,9 @@ export class World {
     this.ruid = new Int32Array(maxRed);
     this.rengaged = new Uint8Array(maxRed);
     this.rhomeZ = new Float32Array(maxRed);
+    this.rhomeX = new Float32Array(maxRed);
     this.ractivation = new Float32Array(maxRed);
+    this.rguard = new Uint8Array(maxRed);
     this.ax = new Float32Array(maxArrows);
     this.az = new Float32Array(maxArrows);
     this.vx = new Float32Array(maxArrows);
@@ -186,8 +190,10 @@ export class World {
       this.rhp[i] = this.config.red.hp;
       this.ruid[i] = this.nextRedUid++;
       this.rengaged[i] = engaged ? 1 : 0;
-      this.rhomeZ[i] = this.rz[i];
+      this.rhomeZ[i] = cz;
+      this.rhomeX[i] = cx;
       this.ractivation[i] = activationRange;
+      this.rguard[i] = engaged ? 0 : 1;
     }
   }
 
@@ -252,7 +258,9 @@ export class World {
         this.ruid[write] = this.ruid[read];
         this.rengaged[write] = this.rengaged[read];
         this.rhomeZ[write] = this.rhomeZ[read];
+        this.rhomeX[write] = this.rhomeX[read];
         this.ractivation[write] = this.ractivation[read];
+        this.rguard[write] = this.rguard[read];
       }
       write++;
     }
