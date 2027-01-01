@@ -31,18 +31,58 @@ export function pointerDeltaToWorld(
   return { dx: -dxPx * scale, dz: -dyPx * scale };
 }
 
+export const MAX_POINTER_BUFFER_WORLD = 12;
+
+export class PointerBuffer {
+  private dx = 0;
+  private dz = 0;
+
+  push(dxPx: number, dyPx: number, viewportHeightPx: number, worldHeightSpan = 24): void {
+    const delta = pointerDeltaToWorld(dxPx, dyPx, viewportHeightPx, worldHeightSpan);
+    this.dx += delta.dx;
+    this.dz += delta.dz;
+    const len = Math.hypot(this.dx, this.dz);
+    if (len > MAX_POINTER_BUFFER_WORLD) {
+      this.dx = (this.dx / len) * MAX_POINTER_BUFFER_WORLD;
+      this.dz = (this.dz / len) * MAX_POINTER_BUFFER_WORLD;
+    }
+  }
+
+  drain(dt: number, speed: number): InputCommand {
+    const maxStep = speed * dt;
+    const len = Math.hypot(this.dx, this.dz);
+    if (len < 1e-9 || maxStep <= 0) {
+      if (len < 1e-9) this.clear();
+      return { dx: 0, dz: 0 };
+    }
+    const take = Math.min(len, maxStep);
+    const outX = (this.dx / len) * take;
+    const outZ = (this.dz / len) * take;
+    this.dx -= outX;
+    this.dz -= outZ;
+    if (Math.hypot(this.dx, this.dz) < 1e-6) this.clear();
+    return { dx: outX, dz: outZ };
+  }
+
+  isEmpty(): boolean {
+    return Math.hypot(this.dx, this.dz) < 1e-6;
+  }
+
+  clear(): void {
+    this.dx = 0;
+    this.dz = 0;
+  }
+}
+
 export class InputController {
-  private readonly target: HTMLElement;
   private readonly keys = new Set<string>();
   private activePointerId: number | null = null;
   private lastX = 0;
   private lastY = 0;
-  private pendingPxX = 0;
-  private pendingPxY = 0;
+  private readonly buffer = new PointerBuffer();
   private readonly disposers: Array<() => void> = [];
 
   constructor(target: HTMLElement) {
-    this.target = target;
     target.style.touchAction = 'none';
 
     const onPointerDown = (e: PointerEvent) => {
@@ -59,16 +99,18 @@ export class InputController {
     };
     const onPointerMove = (e: PointerEvent) => {
       if (this.activePointerId !== e.pointerId) return;
-      this.pendingPxX += e.clientX - this.lastX;
-      this.pendingPxY += e.clientY - this.lastY;
+      this.buffer.push(
+        e.clientX - this.lastX,
+        e.clientY - this.lastY,
+        target.clientHeight || window.innerHeight || 800,
+      );
       this.lastX = e.clientX;
       this.lastY = e.clientY;
     };
     const endPointer = (e: PointerEvent) => {
       if (this.activePointerId !== e.pointerId) return;
       this.activePointerId = null;
-      this.pendingPxX = 0;
-      this.pendingPxY = 0;
+      if (e.type === 'pointercancel') this.buffer.clear();
     };
     const onKeyDown = (e: KeyboardEvent) => {
       this.keys.add(e.code);
@@ -106,26 +148,14 @@ export class InputController {
 
   consume(dt: number, speed: number): InputCommand {
     const keyCmd = computeKeyDirection(this.keys, dt, speed);
-    const h = this.target.clientHeight || window.innerHeight || 1;
-    const ptr = pointerDeltaToWorld(this.pendingPxX, this.pendingPxY, h);
-    this.pendingPxX = 0;
-    this.pendingPxY = 0;
-    let dx = keyCmd.dx + ptr.dx;
-    let dz = keyCmd.dz + ptr.dz;
-    const maxStep = speed * dt * 2.5;
-    const len = Math.hypot(dx, dz);
-    if (len > maxStep && len > 0) {
-      dx = (dx / len) * maxStep;
-      dz = (dz / len) * maxStep;
-    }
-    return { dx, dz };
+    const ptrCmd = this.buffer.drain(dt, speed);
+    return { dx: keyCmd.dx + ptrCmd.dx, dz: keyCmd.dz + ptrCmd.dz };
   }
 
   clear(): void {
     this.keys.clear();
     this.activePointerId = null;
-    this.pendingPxX = 0;
-    this.pendingPxY = 0;
+    this.buffer.clear();
   }
 
   dispose(): void {

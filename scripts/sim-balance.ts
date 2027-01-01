@@ -19,7 +19,7 @@ console.log(`样本：${seedsCount} 个 seed（1001..${1000 + seedsCount}），�
 const policies: Array<{ key: BotPolicy; label: string; maxS: number }> = [
   { key: 'smart', label: 'smart（认真看红圈）', maxS: maxSeconds },
   { key: 'casual', label: 'casual（普通反应 0.28s）', maxS: maxSeconds },
-  { key: 'distracted', label: 'distracted（贪门迟钝 0.6s）', maxS: maxSeconds },
+  { key: 'distracted', label: 'distracted（贪门迟钝 0.5s）', maxS: maxSeconds },
   { key: 'greedy-stationary', label: 'greedy-stationary（完全站桩）', maxS: 90 },
 ];
 

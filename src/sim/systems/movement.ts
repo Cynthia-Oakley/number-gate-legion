@@ -60,14 +60,8 @@ export function updateMovement(dt: number, input: InputCommand, world: World): v
   if (world.config.controls.autoAdvance) dz += world.config.controls.autoAdvanceSpeed * dt;
 
   const b = world.level.bounds;
-  let bossMaxZ = b.maxAnchorZ;
-  if (world.bosses.length > 0) {
-    let farthest = -Infinity;
-    for (const boss of world.bosses) if (boss.z > farthest) farthest = boss.z;
-    bossMaxZ = Math.min(b.maxAnchorZ, farthest + 14);
-  }
   let ax = Math.min(Math.max(world.anchorX + dx, b.minX), b.maxX);
-  let az = Math.min(Math.max(world.anchorZ + dz, b.minZ), bossMaxZ);
+  let az = Math.min(Math.max(world.anchorZ + dz, b.minZ), b.maxAnchorZ);
   const pushedAnchor = pushOutOfAlivePillars(
     ax,
     az,
@@ -75,7 +69,7 @@ export function updateMovement(dt: number, input: InputCommand, world: World): v
     world.pillars,
   );
   ax = Math.min(Math.max(pushedAnchor.x, b.minX), b.maxX);
-  az = Math.min(Math.max(pushedAnchor.z, b.minZ), bossMaxZ);
+  az = Math.min(Math.max(pushedAnchor.z, b.minZ), b.maxAnchorZ);
   world.anchorX = ax;
   world.anchorZ = az;
 

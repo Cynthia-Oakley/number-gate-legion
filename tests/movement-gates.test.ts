@@ -35,10 +35,21 @@ describe('锚点移动与边界/石柱阻挡', () => {
   });
 });
 
-it('场上有 Boss 时锚点 Z 不能甩开 Boss 太远', () => {
-  const world = new World(makeTestLevel({ firstBoss: { x: 0, z: 40, hp: 99999, escort: 0 } }), 4);
+it('锚点 Z 只受关卡 maxAnchorZ 与石柱约束（无相对 Boss 的隐形空气墙）', () => {
+  const world = new World(
+    makeTestLevel({
+      bounds: { minX: -7, maxX: 7, minZ: 0, maxAnchorZ: 135 },
+      firstBoss: { x: 0, z: 20, hp: 999999, escort: 0 },
+    }),
+    4,
+    makeTestConfig((c) => {
+      c.boss.speed = 0; // Boss 停在 z=20 不动
+      c.archer.fireInterval = 9999;
+    }),
+  );
   for (let i = 0; i < 300; i++) world.tick(DT, { dx: 0, dz: 100 });
-  expect(world.anchorZ).toBeLessThanOrEqual(40 + 14.01);
+  expect(world.anchorZ).toBeGreaterThan(20 + 20); // 越过旧隐形墙 34，且无穿帮
+  expect(world.anchorZ).toBeLessThanOrEqual(135);
 });
 
 describe('数字门运算与单次触发', () => {

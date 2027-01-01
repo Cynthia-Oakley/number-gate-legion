@@ -16,7 +16,7 @@ export interface BotProfile {
 export const BOT_PROFILES: Record<Exclude<BotPolicy, 'greedy-stationary'>, BotProfile> = {
   smart: { reactionDelay: 0, farmTarget: 50, standOff: 10.5, margin: 1.4 },
   casual: { reactionDelay: 0.28, farmTarget: 35, standOff: 9.5, margin: 1.0 },
-  distracted: { reactionDelay: 0.6, farmTarget: 35, standOff: 9.5, margin: 1.0 },
+  distracted: { reactionDelay: 0.5, farmTarget: 35, standOff: 9.5, margin: 1.0 },
 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
