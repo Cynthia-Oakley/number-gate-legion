@@ -36,7 +36,8 @@ describe('Boss FSM 与前摇锁定', () => {
       w.bz[i] = 0.2;
     }
     for (let i = 5; i < 10; i++) {
-      w.bx[i] = i % 2 === 0 ? 6.5 : -6.5;
+      const farX = w.config.boss.slamRadius + 2;
+      w.bx[i] = i % 2 === 0 ? farX : -farX;
       w.bz[i] = (i - 5) * 0.3 - 0.6;
     }
     const boss = w.spawnBoss(0, 14, 403, 1);
@@ -54,7 +55,8 @@ describe('Boss FSM 与前摇锁定', () => {
     expect(w.anchorX).toBeGreaterThan(1);
 
     const types: string[] = [];
-    for (let i = 0; i < 45; i++) {
+    const remainingSteps = Math.ceil((w.config.boss.windup + 0.15) / DT);
+    for (let i = 0; i < remainingSteps; i++) {
       w.tick(DT, { dx: 0, dz: 0 });
       for (const ev of w.drainEvents()) types.push(ev.type);
     }
@@ -87,7 +89,7 @@ describe('Boss FSM 与前摇锁定', () => {
     expect(boss.state).toBe('windup');
     boss.hp = 0.5;
     const types: string[] = [];
-    run(w, 1.2, types);
+    run(w, w.config.boss.windup + 0.3, types);
     expect(types).toContain('bossDie');
     expect(types).not.toContain('slam');
     expect(w.blueCount).toBe(2);
@@ -103,6 +105,8 @@ describe('波次推进、补给门与胜负规则', () => {
         anchorStart: { x: 0, z: 2 },
         firstBoss: { x: 0, z: 50, hp: 403, escort: 0 },
         waveEscort: [0, 0, 0],
+        bossHpBase: 403,
+        bossHpGrowth: 1.25,
         maxWaves: 3,
         waveSupplyOffsets: [
           [{ dx: -5, dz: 10, op: 'add', value: 5 }],
