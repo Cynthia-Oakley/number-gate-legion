@@ -247,4 +247,38 @@ describe('近战原子配对（严格 1 红换 1 蓝）', () => {
     for (let i = 0; i < 120; i++) w.tick(DT, { dx: 0, dz: 0 });
     expect(performance.now() - t0).toBeLessThan(1500);
   });
+
+  it('200 蓝兵集火 Boss 时 getRecentDps 不封顶在 512/3 且与实际伤害增量吻合', () => {
+    const w = bareWorld((c) => {
+      c.squad.followSpeed = 0;
+      c.boss.speed = 0;
+    });
+    const boss = w.spawnBoss(0, 15, 1_000_000, 1);
+    w.spawnBlue(200, 0, 0);
+    for (let i = 0; i < w.blueCount; i++) {
+      w.bx[i] = (i % 20) * 0.4 - 4;
+      w.bz[i] = -Math.floor(i / 20) * 0.4;
+      w.bcool[i] = 0;
+    }
+    for (let i = 0; i < 60; i++) {
+      for (let j = 0; j < w.blueCount; j++) {
+        w.bx[j] = (j % 20) * 0.4 - 4;
+        w.bz[j] = -Math.floor(j / 20) * 0.4;
+      }
+      w.tick(DT, { dx: 0, dz: 0 });
+    }
+    const b0 = boss.hp;
+    for (let i = 0; i < 180; i++) {
+      // 保持蓝兵位置不动以稳定集火
+      for (let j = 0; j < w.blueCount; j++) {
+        w.bx[j] = (j % 20) * 0.4 - 4;
+        w.bz[j] = -Math.floor(j / 20) * 0.4;
+      }
+      w.tick(DT, { dx: 0, dz: 0 });
+    }
+    const expected = (b0 - boss.hp) / 3;
+    expect(expected).toBeGreaterThan(200);
+    expect(w.getRecentDps()).toBeGreaterThan(expected * 0.88);
+    expect(w.getRecentDps()).toBeLessThan(expected * 1.12);
+  });
 });

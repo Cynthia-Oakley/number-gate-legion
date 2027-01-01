@@ -81,7 +81,7 @@ export const BALANCE: BalanceConfig = {
   boss: {
     speed: 4.4,
     slamTriggerDist: 5.0,
-    slamRadius: 6.6,
+    slamRadius: 6.8,
     windup: 1.15,
     recover: 1.2,
     bodyRadius: 1.5,

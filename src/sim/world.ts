@@ -85,6 +85,7 @@ export class World {
   private readonly rdTime = new Float32Array(DAMAGE_RING_SIZE);
   private readonly rdAmt = new Float32Array(DAMAGE_RING_SIZE);
   private rdHead = 0;
+  private tickDamageAccum = 0;
 
   constructor(level: LevelConfig = LEVEL_1, seed = 12345, config: BalanceConfig = BALANCE) {
     this.level = structuredClone(level);
@@ -297,18 +298,21 @@ export class World {
   }
 
   recordDamage(amount: number): void {
+    this.tickDamageAccum += amount;
+  }
+
+  private flushTickDamage(): void {
     this.rdTime[this.rdHead] = this.time;
-    this.rdAmt[this.rdHead] = amount;
+    this.rdAmt[this.rdHead] = this.tickDamageAccum;
     this.rdHead = (this.rdHead + 1) % DAMAGE_RING_SIZE;
+    this.tickDamageAccum = 0;
   }
 
   getRecentDps(windowSeconds = 3): number {
     const span = Math.min(Math.max(this.time, 0.1), windowSeconds);
     let sum = 0;
     for (let i = 0; i < DAMAGE_RING_SIZE; i++) {
-      if (this.time - this.rdTime[i] <= windowSeconds && this.rdTime[i] > 0) {
-        sum += this.rdAmt[i];
-      }
+      if (this.time - this.rdTime[i] <= windowSeconds) sum += this.rdAmt[i];
     }
     return sum / span;
   }
@@ -322,12 +326,15 @@ export class World {
   tick(dt: number, input: InputCommand): void {
     if (this.phase !== 'playing') return;
     this.time += dt;
+    this.tickDamageAccum = 0;
 
     updateMovement(dt, input, this);
     updateGates(this);
     updateCombat(dt, this);
     if (this.blueCount > 0) updateBosses(dt, this);
     if (this.blueCount > 0) updateWaves(dt, this);
+
+    this.flushTickDamage();
 
     if (this.blueCount <= 0 && this.phase === 'playing') {
       this.blueCount = 0;
