@@ -1,6 +1,7 @@
 import { BALANCE, type BalanceConfig } from '../config/balance';
 import { LEVEL_1, type LevelConfig } from '../config/levels';
 import { createRng } from './rng';
+import { updateCombat } from './systems/combat';
 import { updateGates } from './systems/gates';
 import { updateMovement } from './systems/movement';
 import type {
@@ -314,6 +315,7 @@ export class World {
 
     updateMovement(dt, input, this);
     updateGates(this);
+    updateCombat(dt, this);
 
     if (this.blueCount <= 0) {
       this.blueCount = 0;
