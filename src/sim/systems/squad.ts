@@ -418,3 +418,31 @@ export function spawnRedGroupBudget(
   );
   writeRed(world, buckets);
 }
+
+export function spawnBlueCanonicalPower(world: World, power: number): void {
+  const cfg = world.config;
+  const p = Math.max(0, Math.floor(Number.isFinite(power) ? power : 0));
+  if (p <= 0) return;
+  const parts = distributeBudgetCanonical(p, cfg.tier.mergeK);
+  const totalCount = parts.reduce((acc, part) => acc + part.count, 0);
+  const cols = Math.max(1, Math.ceil(Math.sqrt(totalCount)));
+  let idx = 0;
+  for (const part of parts) {
+    for (let k = 0; k < part.count; k++) {
+      if (world.blueCount >= world.bx.length) break;
+      const i = world.blueCount++;
+      const r = Math.floor(idx / cols);
+      const c = idx % cols;
+      idx++;
+      world.bx[i] = world.anchorX + (c - (cols - 1) / 2) * 0.65;
+      world.bz[i] = world.anchorZ + (r - 1) * 0.6;
+      world.bcool[i] = world.rng() * cfg.archer.fireInterval;
+      world.btier[i] = part.tier;
+      world.bhp[i] = maxBlueHp(part.tier, cfg);
+      world.bmelee[i] = 0;
+    }
+  }
+  if (world.blueCount > world.stats.peakBlue) world.stats.peakBlue = world.blueCount;
+  const eq = blueEquivalent(world);
+  if (eq > world.stats.peakEquivalent) world.stats.peakEquivalent = eq;
+}

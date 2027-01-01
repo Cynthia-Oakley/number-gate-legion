@@ -1,6 +1,6 @@
 import type { BalanceConfig } from '../src/config/balance';
 import { BALANCE } from '../src/config/balance';
-import { LEVEL_1 } from '../src/config/levels';
+
 import type { InputCommand, LevelConfig } from '../src/sim/types';
 import { World } from '../src/sim/world';
 
@@ -206,11 +206,11 @@ export function runHeadlessGame(
   policy: BotPolicy,
   seed: number,
   maxSeconds = 240,
-  level: LevelConfig = LEVEL_1,
+  level?: LevelConfig,
   config: BalanceConfig = BALANCE,
   profileOverrides?: Partial<BotProfile>,
 ): HeadlessResult {
-  const world = new World(level, seed, config);
+  const world = level ? new World(level, seed, config) : new World({ level: 1, seed, config });
   const controller = createBotController(policy, profileOverrides);
   const fixed = 1 / 60;
   const maxTicks = Math.ceil(maxSeconds / fixed);
