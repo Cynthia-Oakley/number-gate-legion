@@ -35,7 +35,7 @@ describe('门公式与标签诚实', () => {
     expect(gateLabel({ kind: 'unit', op: 'add', value: -3 })).toBe('-3');
     expect(gateLabel({ kind: 'unit', op: 'add', value: 3 })).toBe('+3');
     expect(gateLabel({ kind: 'unit', op: 'mul', value: 2 })).toBe('×2');
-    expect(gateLabel({ kind: 'weapon', op: 'add', value: 1 })).toBe('武器+1');
+    expect(gateLabel({ kind: 'weapon', op: 'add', value: 1 })).toBe('弓+1');
   });
 });
 

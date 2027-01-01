@@ -4,6 +4,7 @@ import { generateLevelConfig, initialBluePower, initialWeaponLevel, levelSeed } 
 import { createRng } from './rng';
 import { updateBosses } from './systems/boss';
 import { updateCombat, weaponStreamCount } from './systems/combat';
+import { updateEnemyShots } from './systems/enemyShots';
 import { updateGates } from './systems/gates';
 import { updateHazards } from './systems/hazards';
 import { updateMovement } from './systems/movement';
@@ -310,6 +311,7 @@ export class World {
       (this.blueEquivalent *
         cfg.archer.damage *
         cfg.weapon.damageMul ** this.weaponLevel *
+        cfg.weaponKinds[this.weaponKind].damageMul *
         streams) /
       cfg.archer.fireInterval
     );
@@ -375,6 +377,7 @@ export class World {
     color: GateColor;
     kind?: 'unit' | 'weapon';
     groupId?: number;
+    projectileKind?: ProjectileKind;
   }): GateState {
     const gate: GateState = {
       ...def,
@@ -510,7 +513,8 @@ export class World {
     updateMovement(dt, input, this);
     updateGates(this);
     updateCombat(dt, this);
-    if (this.blueCount > 0) updateBosses(dt, this);
+    updateEnemyShots(dt, this);
+    if (this.blueCount > 0 && this.phase === 'playing') updateBosses(dt, this);
     updateHazards(dt, this);
     updateSegments(dt, this);
 

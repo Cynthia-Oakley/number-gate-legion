@@ -2,8 +2,17 @@ import type { BalanceConfig } from '../../config/balance';
 import { pushCircleOutOfAabb, segmentAabbT, segmentCircleT } from '../geometry';
 import { hash01 } from '../rng';
 import type { BossState, PillarState } from '../types';
+import {
+  PROJECTILE_CODE,
+  PROJECTILE_FROM_CODE,
+  type ProjectileKind,
+  RED_KIND,
+  type RedKindCode,
+} from '../types';
 import type { World } from '../world';
+import { spawnEnemyShot } from './enemyShots';
 import { isPointInHazard } from './hazards';
+import { redKindKey, tierFactor } from './squad';
 
 const GRID_CELL = 2.0;
 const GRID_MIN_X = -12;
@@ -35,6 +44,10 @@ export function updateBlueShooting(dt: number, world: World): void {
   const interval = cfg.archer.fireInterval;
   const streams = weaponStreamCount(world.weaponLevel, cfg);
   const weaponMul = cfg.weapon.damageMul ** world.weaponLevel;
+  const kindMul = cfg.weaponKinds[world.weaponKind].damageMul;
+  const kindCode = PROJECTILE_CODE[world.weaponKind];
+  const pierceExtra =
+    world.weaponKind === 'pierce' ? Math.max(0, cfg.weaponKinds.pierce.pierceMaxTargets - 1) : 0;
   const spacing = cfg.weapon.streamSpacing;
   for (let i = 0; i < world.blueCount; i++) {
     const inIce = isPointInHazard(world, world.bx[i], world.bz[i], 'freeze');
@@ -42,7 +55,7 @@ export function updateBlueShooting(dt: number, world: World): void {
     if (world.bcool[i] > 0) continue;
     world.bcool[i] = interval;
     const tierFactor = cfg.tier.mergeK ** (Math.max(1, world.btier[i] || 1) - 1);
-    const dmg = cfg.archer.damage * tierFactor * weaponMul;
+    const dmg = cfg.archer.damage * tierFactor * weaponMul * kindMul;
     for (let s = 0; s < streams; s++) {
       if (world.arrowCount >= cfg.arrow.maxActive || world.arrowCount >= world.ax.length) break;
       const k = world.arrowCount++;
@@ -52,6 +65,9 @@ export function updateBlueShooting(dt: number, world: World): void {
       world.vz[k] = cfg.arrow.speed;
       world.age[k] = 0;
       world.admg[k] = dmg;
+      world.akind[k] = kindCode;
+      world.atier[k] = world.btier[i] || 1;
+      world.apierce[k] = pierceExtra;
       shots++;
     }
   }
@@ -74,6 +90,15 @@ export function updateArrows(dt: number, world: World): void {
   deadRedScratch.fill(0, 0, world.redCount);
   const maxLife = world.config.archer.range / world.config.arrow.speed;
   const rHit = world.config.red.hitRadius;
+  const fireCfg = world.config.weaponKinds.fire;
+  const iceCfg = world.config.weaponKinds.ice;
+  let arrowHitCount = 0;
+
+  const emitArrowHit = (x: number, z: number, kind: ProjectileKind) => {
+    if (arrowHitCount >= 12) return;
+    arrowHitCount++;
+    world.events.push({ type: 'arrowHit', x, z, kind });
+  };
 
   for (let a = 0; a < world.arrowCount; a++) {
     const x0 = world.ax[a];
@@ -128,22 +153,53 @@ export function updateArrows(dt: number, world: World): void {
 
     if (hitKind === 1) {
       const r = hitIndex;
-      const actual = Math.min(world.rhp[r], dmg);
-      world.rhp[r] -= dmg;
+      const effDmg =
+        world.rkind[r] === RED_KIND.shield ? dmg * world.config.redKinds.shield.arrowTakenMul : dmg;
+      const actual = Math.min(world.rhp[r], effDmg);
+      world.rhp[r] -= effDmg;
       world.recordDamage(actual);
+      const rx = world.rx[r];
+      const rz = world.rz[r];
       if (world.rhp[r] <= 0 && !deadRedScratch[r]) {
         deadRedScratch[r] = 1;
         world.stats.redKilled++;
-        world.events.push({ type: 'mobDie', x: world.rx[r], z: world.rz[r], faction: 'red' });
+        world.events.push({ type: 'mobDie', x: rx, z: rz, faction: 'red' });
       }
-      deadArrowScratch[a] = 1;
+      const kindCode = world.akind[a];
+      if (kindCode === PROJECTILE_CODE.fire) {
+        const splashDmg = dmg * fireCfg.splashRatio;
+        const rSq = fireCfg.splashRadius * fireCfg.splashRadius;
+        for (let r2 = 0; r2 < world.redCount; r2++) {
+          if (r2 === r || deadRedScratch[r2] || world.rhp[r2] <= 0) continue;
+          const sx = world.rx[r2] - rx;
+          const sz = world.rz[r2] - rz;
+          if (sx * sx + sz * sz <= rSq) {
+            const sAct = Math.min(world.rhp[r2], splashDmg);
+            world.rhp[r2] -= splashDmg;
+            world.recordDamage(sAct);
+            if (world.rhp[r2] <= 0 && !deadRedScratch[r2]) {
+              deadRedScratch[r2] = 1;
+              world.stats.redKilled++;
+              world.events.push({
+                type: 'mobDie',
+                x: world.rx[r2],
+                z: world.rz[r2],
+                faction: 'red',
+              });
+            }
+          }
+        }
+      } else if (kindCode === PROJECTILE_CODE.ice) {
+        world.rslow[r] = iceCfg.slowDuration;
+      }
+      emitArrowHit(world.ax[a], world.az[a], PROJECTILE_FROM_CODE[kindCode] ?? 'arrow');
     } else if (hitKind === 2) {
       const boss = world.bosses[hitIndex];
       const actual = Math.min(boss.hp, dmg);
       boss.hp -= dmg;
       world.recordDamage(actual);
       world.stats.bossDamage += actual;
-      deadArrowScratch[a] = 1;
+      emitArrowHit(world.ax[a], world.az[a], PROJECTILE_FROM_CODE[world.akind[a]] ?? 'arrow');
     } else if (hitKind === 3) {
       const pillar = world.pillars[hitIndex];
       const actual = Math.min(pillar.hp, dmg);
@@ -155,9 +211,31 @@ export function updateArrows(dt: number, world: World): void {
         pillar.alive = false;
         world.events.push({ type: 'pillarBreak', pillarId: pillar.id, x: pillar.x, z: pillar.z });
       }
-      deadArrowScratch[a] = 1;
+      emitArrowHit(world.ax[a], world.az[a], PROJECTILE_FROM_CODE[world.akind[a]] ?? 'arrow');
     } else if (world.age[a] >= maxLife) {
       deadArrowScratch[a] = 1;
+      continue;
+    }
+
+    if (hitKind !== 0) {
+      // 穿透弹：剩余额外穿透次数 >0 时越过目标背面继续直飞，本 tick 不再求交
+      if (world.apierce[a] > 0) {
+        world.apierce[a]--;
+        const len = Math.hypot(world.vx[a], world.vz[a]) || 1;
+        const dirX = world.vx[a] / len;
+        const dirZ = world.vz[a] / len;
+        let passDist = rHit * 2 + 0.12;
+        if (hitKind === 3) {
+          passDist = world.pillars[hitIndex].depth + 0.3;
+        } else if (hitKind === 2) {
+          passDist = world.config.boss.bodyRadius * 2 + 0.12;
+        }
+        world.ax[a] += dirX * passDist;
+        world.az[a] += dirZ * passDist;
+        if (world.age[a] >= maxLife) deadArrowScratch[a] = 1;
+      } else {
+        deadArrowScratch[a] = 1;
+      }
     }
   }
 
@@ -168,8 +246,15 @@ export function updateArrows(dt: number, world: World): void {
 
 export function updateRedMovement(dt: number, world: World): void {
   buildBlueGrid(world);
-  const meleeRange = world.config.red.meleeRange;
+  const cfg = world.config;
+  const meleeRange = cfg.red.meleeRange;
   for (let i = 0; i < world.redCount; i++) {
+    world.rslow[i] = Math.max(0, world.rslow[i] - dt);
+    const slowFactor = world.rslow[i] > 0 ? cfg.weaponKinds.ice.slowMul : 1;
+    const slowMelee = world.rslow[i] > 0 ? cfg.weaponKinds.ice.slowMeleeMul : 1;
+    const rkind = (world.rkind[i] || RED_KIND.melee) as RedKindCode;
+    const kcfg = cfg.redKinds[redKindKey(rkind)];
+
     const dx = world.anchorX - world.rx[i];
     const dz = world.anchorZ - world.rz[i];
     const distToAnchor = Math.hypot(dx, dz);
@@ -181,10 +266,71 @@ export function updateRedMovement(dt: number, world: World): void {
         continue;
       }
     }
+
+    if (rkind === RED_KIND.thrower) {
+      const speed = cfg.red.speed * kcfg.speedMul * slowFactor;
+      let mx = 0;
+      let mz = 0;
+      if (distToAnchor > cfg.red.throwerStopRange && distToAnchor > 1e-4) {
+        mx = (dx / distToAnchor) * speed * dt;
+        mz = (dz / distToAnchor) * speed * dt;
+      } else if (distToAnchor < cfg.red.throwerRetreatDist && distToAnchor > 1e-4) {
+        const rSpeed = speed * cfg.red.throwerRetreatSpeedMul;
+        mx = (-dx / distToAnchor) * rSpeed * dt;
+        mz = (-dz / distToAnchor) * rSpeed * dt;
+      }
+      let nx = world.rx[i] + mx;
+      let nz = world.rz[i] + mz;
+      if (world.rguard[i]) {
+        nz = Math.min(nz, world.rhomeZ[i] + cfg.red.throwLeash);
+        nz = Math.max(nz, world.rhomeZ[i] - cfg.red.guardLeash);
+      }
+      nx = Math.min(Math.max(nx, world.level.bounds.minX + 0.3), world.level.bounds.maxX - 0.3);
+      for (let p = 0; p < world.pillars.length; p++) {
+        const pillar = world.pillars[p];
+        if (!pillar.alive) continue;
+        const out = pushCircleOutOfAabb(
+          nx,
+          nz,
+          0.25,
+          pillar.x - pillar.width / 2,
+          pillar.x + pillar.width / 2,
+          pillar.z - pillar.depth / 2,
+          pillar.z + pillar.depth / 2,
+        );
+        nx = out.x;
+        nz = out.z;
+      }
+      world.rx[i] = nx;
+      world.rz[i] = nz;
+
+      world.rcool[i] -= dt * slowMelee;
+      if (world.rcool[i] <= 0 && distToAnchor <= cfg.red.throwRange && world.blueCount > 0) {
+        const targetBlue = Math.min(
+          world.blueCount - 1,
+          (world.ruid[i] * 7) % Math.max(1, world.blueCount),
+        );
+        const tx = world.bx[targetBlue] - world.rx[i];
+        const tz = world.bz[targetBlue] - world.rz[i];
+        const len = Math.hypot(tx, tz) || 1;
+        const sSpeed = cfg.red.enemyShotSpeed;
+        spawnEnemyShot(
+          world,
+          world.rx[i],
+          world.rz[i],
+          (tx / len) * sSpeed,
+          (tz / len) * sSpeed,
+          cfg.red.enemyShotDamageBase * tierFactor(world.rtier[i], cfg.tier.mergeK),
+        );
+        world.rcool[i] = cfg.red.throwInterval;
+      }
+      continue;
+    }
+
     let tx = world.anchorX + (hash01(world.ruid[i] * 3 + 1) - 0.5) * 4.0;
     let tz = world.anchorZ + (hash01(world.ruid[i] * 3 + 2) - 0.5) * 3.0;
     if (world.rguard[i]) {
-      const leash = world.config.red.guardLeash;
+      const leash = cfg.red.guardLeash;
       tz = Math.min(Math.max(tz, world.rhomeZ[i] - leash), world.rhomeZ[i] + 3);
       tx = Math.min(Math.max(tx, world.rhomeX[i] - 6), world.rhomeX[i] + 6);
     }
@@ -192,7 +338,7 @@ export function updateRedMovement(dt: number, world: World): void {
     const vz = tz - world.rz[i];
     const d = Math.hypot(vx, vz);
     if (d < 1e-4) continue;
-    const step = Math.min(d, world.config.red.speed * dt);
+    const step = Math.min(d, cfg.red.speed * kcfg.speedMul * slowFactor * dt);
     let nx = world.rx[i] + (vx / d) * step;
     let nz = world.rz[i] + (vz / d) * step;
     if (findNearestBlueInRange(world, nx, nz, meleeRange * 0.9, deadBlueScratch).idx >= 0) {
@@ -319,12 +465,18 @@ export function updateMelee(dt: number, world: World): void {
   let lostPower = 0;
   for (let i = 0; i < world.redCount; i++) {
     if (deadRedScratch[i] || world.rhp[i] <= 0) continue;
+    if (world.rkind[i] === RED_KIND.thrower) continue;
     const near = findNearestBlueInRange(world, world.rx[i], world.rz[i], range, deadBlueScratch);
     if (near.idx < 0) continue;
-    world.rcool[i] -= dt;
+    const slowMelee = world.rslow[i] > 0 ? world.config.weaponKinds.ice.slowMeleeMul : 1;
+    world.rcool[i] -= dt * slowMelee;
     if (world.rcool[i] > 0) continue;
     const targetBlue = near.idx;
-    const redDmg = world.config.red.damageBase * K ** (Math.max(1, world.rtier[i] || 1) - 1);
+    const rk = (world.rkind[i] || RED_KIND.melee) as RedKindCode;
+    const redDmg =
+      world.config.red.damageBase *
+      world.config.redKinds[redKindKey(rk)].damageMul *
+      K ** (Math.max(1, world.rtier[i] || 1) - 1);
     world.bhp[targetBlue] -= redDmg;
     world.rcool[i] = world.config.red.attackInterval;
     if (world.bhp[targetBlue] <= 0 && !deadBlueScratch[targetBlue]) {
