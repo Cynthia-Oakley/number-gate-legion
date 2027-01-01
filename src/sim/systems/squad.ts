@@ -99,36 +99,6 @@ function bucketOf<T>(map: Map<number, T[]>, tier: number): T[] {
   return list;
 }
 
-function chooseMergeTier<T>(buckets: Map<number, T[]>, k: number): number {
-  let bestTier = -1;
-  let bestLen = -1;
-  for (const [tier, list] of buckets) {
-    if (
-      list.length >= k &&
-      (list.length > bestLen || (list.length === bestLen && tier < bestTier))
-    ) {
-      bestTier = tier;
-      bestLen = list.length;
-    }
-  }
-  if (bestTier >= 0) return bestTier;
-  for (const tier of [...buckets.keys()].sort((a, b) => a - b)) {
-    if ((buckets.get(tier)?.length ?? 0) >= 2) return tier;
-  }
-  return -1;
-}
-
-function mergeGroup<T extends { tier: number; hpRatio: number }>(
-  list: T[],
-  nTake: number,
-  makeNext: (avgRatio: number, sample: T[]) => T,
-): T {
-  const sample = list.splice(list.length - nTake, nTake);
-  let ratioSum = 0;
-  for (const s of sample) ratioSum += Math.min(1, Math.max(0, s.hpRatio));
-  return makeNext(ratioSum / Math.max(1, sample.length), sample);
-}
-
 function collectBlue(world: World): Map<number, BlueUnitRecord[]> {
   const buckets = new Map<number, BlueUnitRecord[]>();
   const cfg = world.config;
@@ -146,12 +116,6 @@ function collectBlue(world: World): Map<number, BlueUnitRecord[]> {
     });
   }
   return buckets;
-}
-
-function countBuckets<T>(buckets: Map<number, T[]>): number {
-  let n = 0;
-  for (const list of buckets.values()) n += list.length;
-  return n;
 }
 
 function blueListUnits(list: readonly BlueUnitRecord[]): number {
@@ -217,33 +181,6 @@ function canonicalCarryBlue(buckets: Map<number, BlueUnitRecord[]>, K: number): 
   }
 }
 
-function takeWeightedBlue(list: BlueUnitRecord[], want: number) {
-  let need = want;
-  let ratioSum = 0;
-  let taken = 0;
-  let x = 0;
-  let z = 0;
-  let cool = 0;
-  let melee = 0;
-  while (need > 0) {
-    const last = list[list.length - 1];
-    if (!last) break;
-    const take = Math.min(need, last.count);
-    if (taken === 0) {
-      x = last.x;
-      z = last.z;
-      cool = last.cool;
-      melee = last.melee;
-    }
-    ratioSum += Math.min(1, Math.max(0, last.hpRatio)) * take;
-    taken += take;
-    need -= take;
-    last.count -= take;
-    if (last.count === 0) list.pop();
-  }
-  return { avgRatio: ratioSum / Math.max(1, taken), x, z, cool, melee, taken };
-}
-
 function reduceBlue(
   buckets: Map<number, BlueUnitRecord[]>,
   total: number,
@@ -252,32 +189,7 @@ function reduceBlue(
 ): number {
   if (total <= cap) return total;
   canonicalCarryBlue(buckets, K);
-  let cur = countBlueUnits(buckets);
-  let guard = 0;
-  while (cur > cap && guard < 10000) {
-    guard++;
-    // 仅在 cap 小于 base-K 余数上限的极小自定义上限下兜底合并
-    let targetTier = -1;
-    for (const [tier, list] of buckets) {
-      if (blueListUnits(list) >= 2 && (targetTier < 0 || tier < targetTier)) targetTier = tier;
-    }
-    if (targetTier < 0) break;
-    const list = bucketOf(buckets, targetTier);
-    const nTake = Math.min(blueListUnits(list), K);
-    const nextTier = targetTier + 1;
-    const picked = takeWeightedBlue(list, nTake);
-    bucketOf(buckets, nextTier).push({
-      tier: nextTier,
-      hpRatio: picked.avgRatio,
-      x: picked.x,
-      z: picked.z,
-      cool: picked.cool,
-      melee: picked.melee,
-      count: 1,
-    });
-    cur -= picked.taken - 1;
-  }
-  return cur;
+  return countBlueUnits(buckets);
 }
 
 function writeBlue(world: World, buckets: Map<number, BlueUnitRecord[]>): void {
@@ -371,14 +283,38 @@ export function multiplyBluePower(world: World, factor: number): void {
   writeBlue(world, buckets);
 }
 
-function collectRed(world: World): Map<number, RedUnitRecord[]> {
-  const buckets = new Map<number, RedUnitRecord[]>();
+type RedBuckets = Map<string, RedUnitRecord[]>;
+
+function redBucketOf(buckets: RedBuckets, rk: RedKindCode, tier: number): RedUnitRecord[] {
+  const key = `${rk}:${tier}`;
+  let list = buckets.get(key);
+  if (!list) {
+    list = [];
+    buckets.set(key, list);
+  }
+  return list;
+}
+
+function redListUnits(list: readonly RedUnitRecord[]): number {
+  let n = 0;
+  for (const r of list) n += r.count;
+  return n;
+}
+
+function countRedUnits(buckets: RedBuckets): number {
+  let n = 0;
+  for (const list of buckets.values()) n += redListUnits(list);
+  return n;
+}
+
+function collectRed(world: World): RedBuckets {
+  const buckets: RedBuckets = new Map();
   const cfg = world.config;
   for (let i = 0; i < world.redCount; i++) {
     const t = Math.max(1, world.rtier[i] || 1);
-    const rk = (world.rkind[i] || RED_KIND.melee) as RedKindCode;
+    const rk = (world.rkind[i] ?? RED_KIND.melee) as RedKindCode;
     const maxHp = maxRedHp(t, cfg, rk);
-    bucketOf(buckets, t).push({
+    redBucketOf(buckets, rk, t).push({
       tier: t,
       hpRatio: maxHp > 0 ? world.rhp[i] / maxHp : 1,
       x: world.rx[i],
@@ -398,67 +334,79 @@ function collectRed(world: World): Map<number, RedUnitRecord[]> {
   return buckets;
 }
 
-function reduceRed(
-  buckets: Map<number, RedUnitRecord[]>,
-  total: number,
-  cap: number,
-  K: number,
-): number {
-  let cur = total;
-  while (cur > cap) {
-    const tier = chooseMergeTier(buckets, K);
-    if (tier < 0) break;
-    const list = bucketOf(buckets, tier);
-    const nTake = Math.min(list.length, K);
-    const nextTier = tier + 1;
-    const next = mergeGroup(list, nTake, (avgRatio, sample) => {
-      const first = sample[0];
-      let maxSlow = 0;
-      for (const s of sample) if (s.rslow > maxSlow) maxSlow = s.rslow;
-      return {
-        tier: nextTier,
-        hpRatio: avgRatio,
-        x: first?.x ?? 0,
-        z: first?.z ?? 0,
-        cool: first?.cool ?? 0,
-        uid: first?.uid ?? 0,
-        engaged: first?.engaged ?? 0,
-        homeX: first?.homeX ?? 0,
-        homeZ: first?.homeZ ?? 0,
-        act: first?.act ?? 0,
-        guard: first?.guard ?? 0,
-        rkind: first?.rkind ?? RED_KIND.melee,
-        rslow: maxSlow,
-        count: 1,
-      };
-    });
-    bucketOf(buckets, nextTier).push(next);
-    cur -= nTake - 1;
+function canonicalCarryRedForKind(buckets: RedBuckets, rk: RedKindCode, K: number): void {
+  let maxTier = 0;
+  for (const list of buckets.values()) {
+    for (const r of list) {
+      if (r.rkind === rk && r.count > 0 && r.tier > maxTier) maxTier = r.tier;
+    }
   }
-  return cur;
+  const limitTier = maxTier + 64;
+  for (let t = 1; t <= limitTier; t++) {
+    const list = redBucketOf(buckets, rk, t);
+    const W = redListUnits(list);
+    if (W === 0) {
+      redBucketOf(buckets, rk, t).length = 0;
+      continue;
+    }
+    if (W >= Number.MAX_SAFE_INTEGER) break;
+    let ratioSum = 0;
+    let maxSlow = 0;
+    for (const r of list) {
+      ratioSum += Math.min(1, Math.max(0, r.hpRatio)) * r.count;
+      if (r.rslow > maxSlow) maxSlow = r.rslow;
+    }
+    const avgRatio = ratioSum / W;
+    const base: RedUnitRecord = { ...list[0], hpRatio: avgRatio, rslow: maxSlow };
+    const carryUnits = Math.floor(W / K);
+    const rem = W - carryUnits * K;
+    buckets.set(`${rk}:${t}`, rem > 0 ? [{ ...base, tier: t, count: rem }] : []);
+    if (carryUnits > 0) {
+      redBucketOf(buckets, rk, (t + 1) as number).push({ ...base, tier: t + 1, count: carryUnits });
+      if (t + 1 > maxTier) maxTier = t + 1;
+    }
+    if (t >= maxTier && carryUnits === 0) break;
+  }
 }
 
-function writeRed(world: World, buckets: Map<number, RedUnitRecord[]>): void {
+function reduceRed(buckets: RedBuckets, total: number, cap: number, K: number): number {
+  if (total <= cap) return total;
+  for (const rk of [RED_KIND.melee, RED_KIND.shield, RED_KIND.rusher, RED_KIND.thrower]) {
+    canonicalCarryRedForKind(buckets, rk, K);
+  }
+  return countRedUnits(buckets);
+}
+
+function writeRed(world: World, buckets: RedBuckets): void {
   const cfg = world.config;
   let w = 0;
-  for (const t of [...buckets.keys()].sort((a, b) => a - b)) {
-    for (const rec of bucketOf(buckets, t)) {
-      if (w >= world.rx.length) break;
-      world.rx[w] = rec.x;
-      world.rz[w] = rec.z;
-      world.rcool[w] = rec.cool;
-      world.rmaxhp[w] = maxRedHp(rec.tier, cfg, rec.rkind);
-      world.rhp[w] = rec.hpRatio * world.rmaxhp[w];
-      world.rtier[w] = rec.tier;
-      world.rkind[w] = rec.rkind;
-      world.rslow[w] = rec.rslow;
-      world.ruid[w] = rec.uid > 0 ? rec.uid : world.nextRedUid++;
-      world.rengaged[w] = rec.engaged;
-      world.rhomeX[w] = rec.homeX;
-      world.rhomeZ[w] = rec.homeZ;
-      world.ractivation[w] = rec.act;
-      world.rguard[w] = rec.guard;
-      w++;
+  const entries = [...buckets.entries()]
+    .filter(([, list]) => redListUnits(list) > 0)
+    .sort((a, b) => {
+      const [ak, at] = a[0].split(':').map(Number);
+      const [bk, bt] = b[0].split(':').map(Number);
+      return ak - bk || at - bt;
+    });
+  for (const [, list] of entries) {
+    for (const rec of list) {
+      for (let c = 0; c < rec.count; c++) {
+        if (w >= world.rx.length) break;
+        world.rx[w] = rec.x;
+        world.rz[w] = rec.z;
+        world.rcool[w] = rec.cool;
+        world.rmaxhp[w] = maxRedHp(rec.tier, cfg, rec.rkind);
+        world.rhp[w] = rec.hpRatio * world.rmaxhp[w];
+        world.rtier[w] = rec.tier;
+        world.rkind[w] = rec.rkind;
+        world.rslow[w] = rec.rslow;
+        world.ruid[w] = rec.uid > 0 ? rec.uid : world.nextRedUid++;
+        world.rengaged[w] = rec.engaged;
+        world.rhomeX[w] = rec.homeX;
+        world.rhomeZ[w] = rec.homeZ;
+        world.ractivation[w] = rec.act;
+        world.rguard[w] = rec.guard;
+        w++;
+      }
     }
   }
   world.redCount = w;
@@ -468,7 +416,9 @@ export function enforceRedSlotCap(world: World): void {
   const cfg = world.config;
   const K = Math.max(2, Math.floor(cfg.tier.mergeK));
   const buckets = collectRed(world);
-  reduceRed(buckets, countBuckets(buckets), cfg.limits.redSlotCap, K);
+  if (countRedUnits(buckets) > cfg.limits.redSlotCap) {
+    reduceRed(buckets, countRedUnits(buckets), cfg.limits.redSlotCap, K);
+  }
   writeRed(world, buckets);
 }
 
@@ -489,11 +439,11 @@ export function spawnRedGroupExact(
   const buckets = collectRed(world);
   const safeCols = Math.max(1, cols);
   const rows = Math.max(1, Math.ceil(n / safeCols));
-  const l1 = bucketOf(buckets, 1);
+  const list = redBucketOf(buckets, rkind, 1);
   for (let k = 0; k < n; k++) {
     const r = Math.floor(k / safeCols);
     const c = k % safeCols;
-    l1.push({
+    list.push({
       tier: 1,
       hpRatio: 1,
       x: cx + (c - (safeCols - 1) / 2) * spacing,
@@ -510,12 +460,10 @@ export function spawnRedGroupExact(
       count: 1,
     });
   }
-  reduceRed(
-    buckets,
-    countBuckets(buckets),
-    cfg.limits.redSlotCap,
-    Math.max(2, Math.floor(cfg.tier.mergeK)),
-  );
+  const totalUnits = countRedUnits(buckets);
+  if (totalUnits > cfg.limits.redSlotCap) {
+    reduceRed(buckets, totalUnits, cfg.limits.redSlotCap, Math.max(2, Math.floor(cfg.tier.mergeK)));
+  }
   writeRed(world, buckets);
 }
 
@@ -528,22 +476,27 @@ export function spawnRedGroupBudget(
   spacing: number,
   activationRange: number,
   engaged: boolean,
+  rkind: RedKindCode = RED_KIND.melee,
 ): void {
   const cfg = world.config;
   const b = Math.max(0, Math.floor(Number.isFinite(budget) ? budget : 0));
   if (b <= 0) return;
-  const parts = distributeBudgetCanonical(b, cfg.tier.mergeK);
+  const hpMul = redHpMul(rkind, cfg);
+  const tierBudget = Math.floor(b / hpMul);
+  if (tierBudget <= 0) return;
+  const parts = distributeBudgetCanonical(tierBudget, cfg.tier.mergeK);
   const buckets = collectRed(world);
   let slotIdx = 0;
   const safeCols = Math.max(1, cols);
   const totalCount = parts.reduce((acc, p) => acc + p.count, 0);
   const rows = Math.max(1, Math.ceil(totalCount / safeCols));
   for (const part of parts) {
+    const list = redBucketOf(buckets, rkind, part.tier);
     for (let k = 0; k < part.count; k++) {
       const r = Math.floor(slotIdx / safeCols);
       const c = slotIdx % safeCols;
       slotIdx++;
-      bucketOf(buckets, part.tier).push({
+      list.push({
         tier: part.tier,
         hpRatio: 1,
         x: cx + (c - (safeCols - 1) / 2) * spacing,
@@ -555,18 +508,16 @@ export function spawnRedGroupBudget(
         homeZ: cz,
         act: activationRange,
         guard: engaged ? 0 : 1,
-        rkind: RED_KIND.melee,
+        rkind,
         rslow: 0,
         count: 1,
       });
     }
   }
-  reduceRed(
-    buckets,
-    countBuckets(buckets),
-    cfg.limits.redSlotCap,
-    Math.max(2, Math.floor(cfg.tier.mergeK)),
-  );
+  const totalUnits = countRedUnits(buckets);
+  if (totalUnits > cfg.limits.redSlotCap) {
+    reduceRed(buckets, totalUnits, cfg.limits.redSlotCap, Math.max(2, Math.floor(cfg.tier.mergeK)));
+  }
   writeRed(world, buckets);
 }
 
