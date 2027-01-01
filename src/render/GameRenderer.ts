@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BALANCE } from '../config/balance';
+import { gateLabel } from '../sim/systems/gates';
 import type { GateState, SimEvent } from '../sim/types';
 import type { World } from '../sim/world';
 import {
@@ -415,21 +416,16 @@ export class GameRenderer {
         }
         const group = new THREE.Group();
         const hex =
-          g.color === 'yellow'
-            ? FACTION_COLORS.gateYellow
-            : g.color === 'red'
-              ? FACTION_COLORS.gateRed
-              : FACTION_COLORS.gateBlue;
+          g.kind === 'weapon'
+            ? 0x12b5a5
+            : g.op === 'mul'
+              ? FACTION_COLORS.gateYellow
+              : g.color === 'red'
+                ? FACTION_COLORS.gateRed
+                : FACTION_COLORS.gateBlue;
         const body = new THREE.Mesh(this.gateBoxGeo, new THREE.MeshLambertMaterial({ color: hex }));
         group.add(body);
-        const label =
-          g.kind === 'weapon'
-            ? `武+${g.value}`
-            : g.op === 'mul'
-              ? `×${g.value}`
-              : g.op === 'sub'
-                ? `-${g.value}`
-                : `+${g.value}`;
+        const label = gateLabel(g);
         const tex = this.makeGateTexture(label, g.color);
         const planeGeo = this.gatePlaneGeo;
         const front = new THREE.Mesh(

@@ -246,6 +246,7 @@ export class World {
     value: number;
     color: GateColor;
     kind?: 'unit' | 'weapon';
+    groupId?: number;
   }): GateState {
     const gate: GateState = {
       ...def,
