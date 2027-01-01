@@ -268,21 +268,27 @@ export function updateBosses(dt: number, world: World): void {
         const zMin = boss.lockZ - 1;
         const spanZ = Math.max(1, bk.charger.span);
         const speed = Math.max(1, bk.charger.speed);
-        const period = (2 * spanZ) / speed;
-        const phase = elapsedActive % period;
-        const half = period / 2;
-        const off = phase < half ? phase * speed : (period - phase) * speed;
+        const interval = Math.max(0.05, bk.charger.pulseInterval);
+        const chargeOffset = (elapsed: number): number => {
+          const period = (2 * spanZ) / speed;
+          const phase = elapsed % period;
+          const half = period / 2;
+          const off = phase < half ? phase * speed : (period - phase) * speed;
+          return Math.min(spanZ, Math.max(0, off));
+        };
         boss.x = boss.lockX;
-        boss.z = zMin + Math.min(spanZ, Math.max(0, off));
+        const endZ = zMin + chargeOffset(elapsedActive);
 
-        const expectedPulses = Math.min(
-          128,
-          Math.floor(elapsedActive / Math.max(0.05, bk.charger.pulseInterval)),
-        );
+        const expectedPulses = Math.min(128, Math.floor(elapsedActive / interval));
         while (boss.phaseCount < expectedPulses) {
           boss.phaseCount++;
-          if (world.blueCount > 0) applyChargePulse(world, boss);
+          if (world.blueCount > 0) {
+            const pulseTime = Math.min(elapsedActive, boss.phaseCount * interval);
+            boss.z = zMin + chargeOffset(pulseTime);
+            applyChargePulse(world, boss);
+          }
         }
+        boss.z = endZ;
         if (boss.timer <= 0) {
           boss.state = 'recover';
           boss.timer = bcfg.recover;

@@ -266,28 +266,35 @@ export function buildSegmentContent(ctx: SegmentBuildContext): SegmentDef {
     }
   }
 
-  const weaponSlots = [
-    { x: -3.4, zOff: curve.choiceRowStartOffset - 5 },
-    { x: 3.4, zOff: curve.choiceRowStartOffset + 5 },
-    { x: -4.8, zOff: curve.choiceRowStartOffset + curve.choiceRowSpacing * 2 - 5 },
-    { x: 4.8, zOff: curve.choiceRowStartOffset + 8 },
-    { x: -2.8, zOff: curve.choiceRowStartOffset - 10 },
-  ];
+  const rxUnitTrig = BALANCE.gate.halfWidth + BALANCE.gate.overlapPadX;
+  const rxWeaponTrig = BALANCE.gate.weaponHalfWidth + BALANCE.gate.overlapPadX;
+  const rzTrig = BALANCE.gate.halfDepth + BALANCE.gate.overlapPadZ;
+  const weaponGapOffsets: number[] = [rowStart - rowSpacing * 0.5];
+  for (let r = 0; r < rowCount - 1; r++) {
+    weaponGapOffsets.push(rowStart + r * rowSpacing + rowSpacing * 0.5);
+  }
+  const weaponGapXs = [-3.4, 3.4, -4.8, 4.8, -2.8];
   const weaponBase = ctx.weaponGatesOverride ?? curve.weaponGatesPerSegment;
   const weaponCount = Math.min(
-    weaponSlots.length,
+    weaponGapOffsets.length,
     weaponBase + (ctx.weaponGatesOverride !== undefined ? 0 : kind === 'supply' ? 2 : 0),
   );
   for (let w = 0; w < weaponCount; w++) {
-    const gz = zStart + weaponSlots[w].zOff;
+    const gz = zStart + weaponGapOffsets[w];
+    const gx = weaponGapXs[w % weaponGapXs.length];
     if (gz >= bossTriggerZ - 5 || gz <= zStart + 8) continue;
+    const overlapsOther = gates.some((u) => {
+      const uRx = u.kind === 'weapon' ? rxWeaponTrig : rxUnitTrig;
+      return Math.abs(u.z - gz) < 2 * rzTrig + 0.8 && Math.abs(u.x - gx) < uRx + rxWeaponTrig + 0.4;
+    });
+    if (overlapsOther) continue;
     const pkind: ProjectileKind =
       theme.weaponKinds[Math.floor(rng() * theme.weaponKinds.length)] ??
       theme.weaponKinds[0] ??
       'arrow';
     gates.push({
       id: gateId++,
-      x: weaponSlots[w].x,
+      x: gx,
       z: gz,
       kind: 'weapon',
       op: 'add',

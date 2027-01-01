@@ -37,6 +37,7 @@ v0.3.0 针对试玩反馈解决「关卡只是数值乘常数所以玩法完全�
 - **武器门（弹种门）**（`kind:'weapon'`）：`weaponLevel += value`（不增减人数当量），拾取判定半宽 `gate.weaponHalfWidth`（加宽方便横移拾取）。若定义了 `projectileKind`，同时把当前弹种切换为 `world.weaponKind = projectileKind`；若未定义 `projectileKind` 则只升级不切弹种。
   - 牌面标签（`gateLabel` 统一 SSOT）：弓 `弓+N`、烈焰 `烈焰+N`、寒冰 `寒冰+N`、穿透 `穿透+N`，缺省弹种显示 `弓+N`。
   - 牌体与门带颜色按弹种区分（弓绿、烈焰橙红、寒冰蓝、穿透紫），便于一眼挑选弹种。
+  - 摆放位置由生成器统一放在抉择门排之间的行间隙候选位，并过滤与已放置门（含微门链）触发矩形重叠的候选位，保证同屏任何两扇门的触发矩形两两不相交（不会因想吃抉择门被挤着同时吃武器门而强制切弹种）。
 - **门组互斥**：同一 `groupId` 的门按数组升序检测，任一蓝兵槽位中心落入触发矩形即触发一次并销毁，同 `groupId` 其余门**立即同 tick 失效**，最多生效一扇。无 `groupId` 的微门链不设互斥，可连续扫吃。
 - **箭与门**：所有门（含武器门）都不挡箭；只有蓝兵触碰才触发门。
 
@@ -73,7 +74,7 @@ v0.3.0 针对试玩反馈解决「关卡只是数值乘常数所以玩法完全�
 - **冲撞 `charger`**：进入 `windup` 时锁定纵向车道中心 `lockX`（夹在路缘安全内）与 `lockZ = anchorZ`，显示纵向红道预警；`windup` 后进入 `active` 持续 `activeDuration` 秒，沿 `[lockZ - 1, lockZ - 1 + span]` 以 `speed` 做三角波往返冲撞，`boss.x = lockX`；按相位计数 `floor(elapsedActive / pulseInterval)` 结算冲撞脉冲伤害（大步长不漏脉冲），对横向处于 `|bx - lockX| ≤ width/2` 且纵向接近 Boss 本体的蓝兵扣血。玩家只需横移出红道即可躲开。
 - **灼烧地板 `burn`**：`windup` 后在玩家锚点附近按 `minDist/maxDist` 与 `lockX/lockZ` 窗口撒布 `patchCount` 个火池（`kind:'burn'`，重复过近点重试避开重叠），火池持续 `duration` 秒，每 `tickInterval` 秒对半径 `radius` 内蓝兵扣 `boss.slamDamage * burn.damageMul` 伤害，持续扣血有 `hazardLostPower` 统计。火池总面积受 `burn.maxCoverage`（按路面宽度与 `windowDepth` 窗口面积比）上限保护，不会铺满封死。
 - **冻结控制 `freeze`**：`windup` 后撒布 `patchCount` 个冰面圆盘（`kind:'freeze'`，受 `freeze.maxCoverage` 上限保护，持续 `duration` 秒）：冰面本身**不直接扣血**，站在冰面上的蓝兵射速乘 `freeze.shootRateMul`、锚点横移乘 `freeze.moveMul`，离开冰面立即恢复。
-- **弹幕落石 `meteor`**：`windup` 后进入 `active` 持续 `activeDuration` 秒，每隔 `interval` 秒发射一波 `perWave` 颗落石（用 `phaseCount` 按 `dueWaves` 计数补发，大步长不漏波）：每颗在 `(anchorX ± spreadX/2, lockZ ± spreadZ/2)` 内生成小预警圆盘（`kind:'meteor'`，`radius` 半径），倒计时 `remaining`（初值 `fallTime`）归零时爆炸造成 `boss.slamDamage * meteor.damageMul` 范围伤害并发 `meteorBurst` 粒子事件后移除。
+- **弹幕落石 `meteor`**：`windup` 后进入 `active` 持续 `activeDuration` 秒，进入 `active` 立即发第 1 波、之后每隔 `interval` 秒发射一波 `perWave` 颗落石（`dueWaves = min(64, 1 + floor(elapsedActive / interval))` 用 `phaseCount` 计数补发，大步长不漏波；默认参数下 `t=0/0.6/1.2/1.8` 共 4 波）：每颗在 `(anchorX ± spreadX/2, lockZ ± spreadZ/2)` 内生成小预警圆盘（`kind:'meteor'`，`radius` 半径），倒计时 `remaining`（初值 `fallTime`）归零时爆炸造成 `boss.slamDamage * meteor.damageMul` 范围伤害并发 `meteorBurst` 粒子事件后移除。
 - **高压互斥令牌（双 Boss 轮流高压出手）**：任意时刻最多 **1 只** Boss 处于 `windup` 或 `active`。`boss.ts` 在 `approach → windup` 转换前检查本帧是否已有其它 Boss 高压中（含本帧前面已转换的 Boss，局部 `busy` 立即置位）；不满足时保持 `approach` 等待。`windup → active` **不再二次检查**（令牌在进入 `windup` 时已锁定），避免与冲撞/落石状态机死锁。
 - **狂暴计时**：Boss 存活超过 `boss.enrageSeconds` 后新一次 `windup` 时长缩短（`windupDuration` 乘 `enrageWindupFactor`），杜绝无限拉锯平局。
 - **持续红兵增援**：每只 Boss 携带各自 `reinforceBudget`（生成器把该段 `reinforceTotal` 按份额精确分摊到各只 Boss 上）与 `reinforceTimer`，每 `reinforceInterval` 秒刷一组近战红兵（默认兵种 `melee` 预算守恒）追击玩家，受 `redSlotCap` 约束。
