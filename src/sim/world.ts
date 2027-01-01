@@ -2,7 +2,7 @@ import { BALANCE, type BalanceConfig } from '../config/balance';
 import { LEVEL_1, type LevelConfig } from '../config/levels';
 import { createRng } from './rng';
 import { updateBosses } from './systems/boss';
-import { updateCombat } from './systems/combat';
+import { updateCombat, weaponStreamCount } from './systems/combat';
 import { updateGates } from './systems/gates';
 import { updateMovement } from './systems/movement';
 import { updateSegments } from './systems/segments';
@@ -197,6 +197,18 @@ export class World {
 
   get redEquivalent(): number {
     return calcRedEquivalent(this);
+  }
+
+  getTheoreticalDps(): number {
+    const cfg = this.config;
+    const streams = weaponStreamCount(this.weaponLevel, cfg);
+    return (
+      (this.blueEquivalent *
+        cfg.archer.damage *
+        cfg.weapon.damageMul ** this.weaponLevel *
+        streams) /
+      cfg.archer.fireInterval
+    );
   }
 
   spawnBlue(n: number, originX = this.anchorX, originZ = this.anchorZ): number {

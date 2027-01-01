@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  blueTierColor,
   createBossRig,
   createSoldierGeometry,
   FACTION_COLORS,
+  redTierColor,
+  tierVisualScale,
 } from '../src/render/geometryFactory';
 
 describe('几何体兵种工厂', () => {
@@ -33,5 +36,15 @@ describe('几何体兵种工厂', () => {
     expect(rig.group).toBeDefined();
     expect(rig.hammerPivot.parent).toBeTruthy();
     expect(rig.bodyMaterials.length).toBeGreaterThan(0);
+  });
+
+  it('兵阶缩放与配色区分高阶兵种且 Lv1 保持基础阵营色', () => {
+    expect(tierVisualScale(1)).toBe(1);
+    expect(tierVisualScale(2)).toBeGreaterThan(1);
+    expect(tierVisualScale(50)).toBeLessThanOrEqual(1.85);
+    expect(blueTierColor(1)).toBe(FACTION_COLORS.blue);
+    expect(blueTierColor(2)).not.toBe(blueTierColor(1));
+    expect(redTierColor(1)).toBe(FACTION_COLORS.red);
+    expect(redTierColor(2)).not.toBe(redTierColor(1));
   });
 });

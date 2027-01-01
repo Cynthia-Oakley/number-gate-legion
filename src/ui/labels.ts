@@ -1,3 +1,4 @@
+import { tierVisualScale } from '../render/geometryFactory';
 import type { World } from '../sim/world';
 
 export interface ScreenPoint {
@@ -6,9 +7,12 @@ export interface ScreenPoint {
   visible: boolean;
 }
 
+const RED_HP_POOL_SIZE = 36;
+
 export class WorldLabels {
   private readonly root: HTMLElement;
   private readonly pillarEls = new Map<number, HTMLDivElement>();
+  private readonly redHpPool: HTMLDivElement[] = [];
   private readonly bossEls = new Map<
     number,
     { wrap: HTMLDivElement; fill: HTMLDivElement; num: HTMLDivElement }
@@ -21,6 +25,15 @@ export class WorldLabels {
     this.root.style.pointerEvents = 'none';
     this.root.style.overflow = 'hidden';
     container.appendChild(this.root);
+
+    for (let i = 0; i < RED_HP_POOL_SIZE; i++) {
+      const el = document.createElement('div');
+      el.style.cssText =
+        'position:absolute;transform:translate(-50%,-100%);font:900 13px system-ui,sans-serif;color:#ffe8e8;-webkit-text-stroke:3px #5c0b0b;paint-order:stroke fill;display:none;pointer-events:none;';
+      el.style.display = 'none';
+      this.root.appendChild(el);
+      this.redHpPool.push(el);
+    }
   }
 
   update(world: World, project: (x: number, y: number, z: number) => ScreenPoint): void {
@@ -85,6 +98,38 @@ export class WorldLabels {
         this.bossEls.delete(id);
       }
     }
+
+    this.updateRedHpLabels(world, project);
+  }
+
+  private updateRedHpLabels(
+    world: World,
+    project: (x: number, y: number, z: number) => ScreenPoint,
+  ): void {
+    const candidates: Array<{ idx: number; d: number }> = [];
+    for (let i = 0; i < world.redCount; i++) {
+      if ((world.rtier[i] || 1) >= 2 && world.rhp[i] > 0) {
+        candidates.push({
+          idx: i,
+          d: Math.hypot(world.rx[i] - world.anchorX, world.rz[i] - world.anchorZ),
+        });
+      }
+    }
+    candidates.sort((a, b) => a.d - b.d);
+    for (let k = 0; k < this.redHpPool.length; k++) {
+      const el = this.redHpPool[k];
+      const pick = candidates[k];
+      if (!pick) {
+        el.style.display = 'none';
+        continue;
+      }
+      const i = pick.idx;
+      el.textContent = String(Math.max(0, Math.ceil(world.rhp[i])));
+      const s = project(world.rx[i], 1.25 * tierVisualScale(world.rtier[i] || 1), world.rz[i]);
+      el.style.left = `${s.x}px`;
+      el.style.top = `${s.y}px`;
+      el.style.display = s.visible ? 'block' : 'none';
+    }
   }
 
   clear(): void {
@@ -92,6 +137,7 @@ export class WorldLabels {
     this.pillarEls.clear();
     for (const e of this.bossEls.values()) e.wrap.remove();
     this.bossEls.clear();
+    for (const el of this.redHpPool) el.style.display = 'none';
   }
 
   dispose(): void {

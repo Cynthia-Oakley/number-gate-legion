@@ -9,6 +9,26 @@ export const FACTION_COLORS = {
   gateRed: 0xd63c3c,
 } as const;
 
+const BLUE_TIER_PALETTE = [
+  0x1e88ff, 0x2563eb, 0x4f46e5, 0x7c3aed, 0x0891b2, 0x0d9488, 0xd97706, 0xe11d48,
+];
+const RED_TIER_PALETTE = [0xe53935, 0xdc2626, 0xb91c1c, 0x991b1b, 0xea580c, 0x9f1239];
+
+export function tierVisualScale(tier: number): number {
+  const t = Number.isFinite(tier) ? Math.max(1, tier) : 1;
+  return Math.min(1.85, 1 + 0.2 * (t - 1));
+}
+
+export function blueTierColor(tier: number): number {
+  const idx = Math.min(BLUE_TIER_PALETTE.length - 1, Math.max(1, Math.floor(tier)) - 1);
+  return BLUE_TIER_PALETTE[idx];
+}
+
+export function redTierColor(tier: number): number {
+  const idx = Math.min(RED_TIER_PALETTE.length - 1, Math.max(1, Math.floor(tier)) - 1);
+  return RED_TIER_PALETTE[idx];
+}
+
 function mergeParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const nonIndexed = parts.map((p) => (p.index ? p.toNonIndexed() : p));
   for (const p of nonIndexed) p.computeVertexNormals();

@@ -1,5 +1,6 @@
 import { BALANCE } from '../config/balance';
 import type { World } from '../sim/world';
+import { formatPower } from './format';
 
 export interface HudCallbacks {
   onStart: () => void;
@@ -44,7 +45,7 @@ export class Hud {
     this.countEl.className = 'ng-big-count';
     const label = document.createElement('div');
     label.className = 'ng-label';
-    label.textContent = '蓝方存活兵力';
+    label.textContent = '蓝方总战力（一级兵当量）';
     this.waveEl = document.createElement('div');
     this.waveEl.className = 'ng-wave-line';
     this.peakEl = document.createElement('div');
@@ -80,7 +81,7 @@ export class Hud {
       panel.appendChild(row);
       return strong;
     };
-    this.theoryEl = mkRow('理论射速（N/间隔）');
+    this.theoryEl = mkRow('理论 DPS（含装备）');
     this.dpsEl = mkRow('实测 DPS（近3秒）');
     this.bossEl = mkRow('Boss 状态 / 总血');
 
@@ -206,13 +207,13 @@ export class Hud {
     this.pauseBtn.style.display = mode === 'menu' ? 'none' : '';
     this.pauseBtn.textContent = mode === 'paused' ? '继续' : '暂停';
 
-    this.countEl.textContent = String(world.blueCount);
+    this.countEl.textContent = formatPower(world.blueEquivalent);
     const waveText = `第 ${world.currentSegment}/${world.level.segments.length} 段`;
     this.waveEl.textContent =
       world.segmentPhase === 'intermission' ? `${waveText} · 整备中` : waveText;
-    this.peakEl.textContent = `最高兵力：${world.stats.peakBlue}　红兵：${world.redCount}`;
+    this.peakEl.textContent = `模型 ${world.blueCount}/${world.config.limits.blueSlotCap} · 武器 Lv.${world.weaponLevel}`;
 
-    this.theoryEl.textContent = `${(world.blueCount / world.config.archer.fireInterval).toFixed(0)} 箭/s`;
+    this.theoryEl.textContent = `${world.getTheoreticalDps().toFixed(1)} DPS`;
     this.dpsEl.textContent = world.getRecentDps().toFixed(1);
     const bossHp = world.bosses.reduce((acc, b) => acc + Math.max(0, b.hp), 0);
     const stateMap: Record<string, string> = { approach: '逼近', windup: '举锤!', recover: '硬直' };
