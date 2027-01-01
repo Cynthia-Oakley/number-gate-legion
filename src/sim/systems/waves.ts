@@ -55,8 +55,12 @@ export function updateWaves(dt: number, world: World): void {
       return;
     }
 
-    if (world.redCount <= world.config.wave.clearThreshold) {
-      worldRedsToZero(world);
+    let waveMobs = 0;
+    for (let i = 0; i < world.redCount; i++) {
+      if (world.rguard[i] === 0) waveMobs++;
+    }
+    if (waveMobs <= world.config.wave.clearThreshold) {
+      clearWaveMobsOnly(world);
       world.waveState = 'intermission';
       world.waveTimer = world.config.wave.intermission;
     }
@@ -73,5 +77,14 @@ export function updateWaves(dt: number, world: World): void {
 function worldRedsToZero(world: World): void {
   if (world.redCount === 0) return;
   waveRedScratch.fill(1, 0, world.redCount);
+  world.compactReds(waveRedScratch);
+}
+
+function clearWaveMobsOnly(world: World): void {
+  if (world.redCount === 0) return;
+  waveRedScratch.fill(0, 0, world.redCount);
+  for (let i = 0; i < world.redCount; i++) {
+    if (world.rguard[i] === 0) waveRedScratch[i] = 1;
+  }
   world.compactReds(waveRedScratch);
 }

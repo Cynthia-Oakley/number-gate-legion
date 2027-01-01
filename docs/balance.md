@@ -79,6 +79,6 @@
 | `boss.slamRadius` | 4.0 | 锤击 AOE 半径 |
 | `boss.windup` | 0.9s | 前摇（落点首帧锁定蓝方锚点） |
 | `boss.recover` | 1.4s | 砸地后硬直 |
-| `wave.clearThreshold` | 10 | 无 Boss 且全场红兵 ≤ 此数时推进波次（残兵溃散） |
+| `wave.clearThreshold` | 10 | 无 Boss 且波次增援红兵（非驻守）≤ 此数时推进波次 |
 | `wave.intermission` | 1.5s | 波间间歇 |
 | `limits.blue / red / arrows` | 1500 / 3000 / 4000 | 实体池硬上限（加兵超出上限截断丢弃） |

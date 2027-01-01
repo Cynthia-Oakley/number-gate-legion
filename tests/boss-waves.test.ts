@@ -127,7 +127,7 @@ describe('波次推进、补给门与胜负规则', () => {
 
   it('Boss 死且残余红兵 <= 阈值时清除残兵进入间歇，1.5s 后出第 2 波 Boss(504) 与补给门', () => {
     const w = waveWorld();
-    w.spawnRedGroup(0, 70, 6, 3, 1, 45, false);
+    w.spawnRedGroup(0, 70, 6, 3, 1, 45, true);
     expect(w.redCount).toBe(6);
     w.bosses[0].hp = 0;
     w.tick(DT, { dx: 0, dz: 0 });
@@ -222,5 +222,34 @@ describe('波次推进、补给门与胜负规则', () => {
     boss.z = 8.2;
     for (let i = 0; i < 30; i++) w.tick(DT, { dx: 0, dz: 0 });
     expect(boss.z).toBeGreaterThanOrEqual(8 + 0.6 + w.config.boss.bodyRadius - 1e-3);
+  });
+
+  it('地图常驻驻守红兵不影响波次推进：Boss 死后即使还剩 40 只驻守兵也照样开下一波', () => {
+    const w = new World(
+      makeTestLevel({
+        initialBlue: 10,
+        maxWaves: 3,
+        mobGroups: [
+          { id: 1, cx: 0, cz: 20, count: 40, cols: 8, spacing: 0.55, activationRange: 4.8 },
+        ],
+        firstBoss: { x: 0, z: 50, hp: 403, escort: 0 },
+        waveEscort: [0, 0, 0],
+      }),
+      41,
+      makeTestConfig((c) => {
+        c.squad.followSpeed = 0;
+        c.red.speed = 0;
+        c.boss.speed = 0;
+        c.archer.fireInterval = 999;
+      }),
+    );
+    expect(w.redCount).toBe(40); // 40 只全是驻守红兵
+    w.bosses[0].hp = 0;
+    w.tick(DT, { dx: 0, dz: 0 });
+    expect(w.waveState).toBe('intermission');
+    expect(w.redCount).toBe(40); // 驻守兵不被当作波次残兵强制清掉
+    run(w, 1.7);
+    expect(w.wave).toBe(2);
+    expect(w.bosses.length).toBe(1);
   });
 });
