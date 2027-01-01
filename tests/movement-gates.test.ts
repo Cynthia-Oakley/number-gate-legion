@@ -21,7 +21,7 @@ describe('锚点移动与边界/石柱阻挡', () => {
   it('完好石柱阻挡锚点穿墙，破柱后可推进通过', () => {
     const world = new World(
       makeTestLevel({
-        pillars: [{ id: 1, x: 0, z: 5, width: 4.6, depth: 1.4, hp: 3 }],
+        pillars: [{ id: 1, x: 0, z: 5, width: 4.6, depth: 1.4, hp: 10000 }],
       }),
     );
     world.bosses.length = 0;
