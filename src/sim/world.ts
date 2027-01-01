@@ -6,6 +6,13 @@ import { updateCombat } from './systems/combat';
 import { updateGates } from './systems/gates';
 import { updateMovement } from './systems/movement';
 import { updateSegments } from './systems/segments';
+import {
+  addBluePower,
+  blueEquivalent as calcBlueEquivalent,
+  redEquivalent as calcRedEquivalent,
+  spawnRedGroupBudget,
+  spawnRedGroupExact,
+} from './systems/squad';
 import type {
   BossState,
   GateColor,
@@ -33,7 +40,7 @@ export interface WorldStats {
 }
 
 const DAMAGE_RING_SIZE = 512;
-const POOL_MARGIN = 128;
+const POOL_MARGIN = 512;
 
 export class World {
   readonly config: BalanceConfig;
@@ -166,7 +173,8 @@ export class World {
       this.pillars.push({ ...p, id: this.nextPillarId++, maxHp: p.hp, alive: true });
     }
     for (const m of seg.mobs) {
-      this.spawnRedGroup(
+      spawnRedGroupBudget(
+        this,
         m.cx,
         m.cz,
         m.budget ?? m.count,
@@ -183,20 +191,16 @@ export class World {
     this.redCount = 0;
   }
 
+  get blueEquivalent(): number {
+    return calcBlueEquivalent(this);
+  }
+
+  get redEquivalent(): number {
+    return calcRedEquivalent(this);
+  }
+
   spawnBlue(n: number, originX = this.anchorX, originZ = this.anchorZ): number {
-    const maxCap = Math.min(this.bx.length, this.config.limits.blueSlotCap);
-    const cap = Math.max(0, Math.min(Math.floor(n), maxCap - this.blueCount));
-    for (let k = 0; k < cap; k++) {
-      const i = this.blueCount++;
-      this.bx[i] = originX + (this.rng() - 0.5) * 1.4;
-      this.bz[i] = originZ + (this.rng() - 0.5) * 1.4;
-      this.bcool[i] = this.rng() * this.config.archer.fireInterval;
-      this.btier[i] = 1;
-      this.bhp[i] = this.config.archer.hp;
-      this.bmelee[i] = 0;
-    }
-    if (this.blueCount > this.stats.peakBlue) this.stats.peakBlue = this.blueCount;
-    return cap;
+    return addBluePower(this, n, originX, originZ);
   }
 
   spawnRedGroup(
@@ -208,26 +212,7 @@ export class World {
     activationRange: number,
     engaged: boolean,
   ): void {
-    const safeCols = Math.max(1, cols);
-    const rows = Math.max(1, Math.ceil(count / safeCols));
-    for (let k = 0; k < count; k++) {
-      if (this.redCount >= this.rx.length) break;
-      const r = Math.floor(k / safeCols);
-      const c = k % safeCols;
-      const i = this.redCount++;
-      this.rx[i] = cx + (c - (safeCols - 1) / 2) * spacing;
-      this.rz[i] = cz + (r - (rows - 1) / 2) * spacing;
-      this.rcool[i] = this.config.red.firstHitDelay;
-      this.rhp[i] = this.config.red.baseHp;
-      this.rmaxhp[i] = this.config.red.baseHp;
-      this.rtier[i] = 1;
-      this.ruid[i] = this.nextRedUid++;
-      this.rengaged[i] = engaged ? 1 : 0;
-      this.rhomeZ[i] = cz;
-      this.rhomeX[i] = cx;
-      this.ractivation[i] = activationRange;
-      this.rguard[i] = engaged ? 0 : 1;
-    }
+    spawnRedGroupExact(this, cx, cz, count, cols, spacing, activationRange, engaged);
   }
 
   spawnBoss(
@@ -347,6 +332,8 @@ export class World {
     this.rdAmt[this.rdHead] = this.tickDamageAccum;
     this.rdHead = (this.rdHead + 1) % DAMAGE_RING_SIZE;
     this.tickDamageAccum = 0;
+    const eq = calcBlueEquivalent(this);
+    if (eq > this.stats.peakEquivalent) this.stats.peakEquivalent = eq;
   }
 
   getRecentDps(windowSeconds = 3): number {
