@@ -121,3 +121,20 @@ describe('大规模当量运算复杂度护栏', () => {
     expect(w.blueCount).toBeLessThanOrEqual(w.config.limits.blueSlotCap);
   });
 });
+
+describe('终审修复：大乘法门同样与逻辑规模解耦', () => {
+  it('满 160 模型吃 ×1,000,000 门在 50ms 内完成且 E 精确乘 1,000,000、槽位不超上限', {
+    timeout: 20000,
+  }, () => {
+    const w = bareWorld();
+    addBluePower(w, 160);
+    const beforeE = w.blueEquivalent;
+    const t0 = performance.now();
+    multiplyBluePower(w, 1_000_000);
+    const elapsed = performance.now() - t0;
+    expect(elapsed).toBeLessThan(50);
+    expect(w.blueEquivalent).toBe(beforeE * 1_000_000);
+    expect(w.blueCount).toBeLessThanOrEqual(w.config.limits.blueSlotCap);
+    expect(Number.isFinite(w.blueEquivalent)).toBe(true);
+  });
+});

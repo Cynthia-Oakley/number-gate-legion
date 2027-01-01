@@ -8,6 +8,7 @@ export interface BlueUnitRecord {
   z: number;
   cool: number;
   melee: number;
+  count: number;
 }
 
 export interface RedUnitRecord {
@@ -120,6 +121,7 @@ function collectBlue(world: World): Map<number, BlueUnitRecord[]> {
       z: world.bz[i],
       cool: world.bcool[i],
       melee: world.bmelee[i],
+      count: 1,
     });
   }
   return buckets;
@@ -131,29 +133,128 @@ function countBuckets<T>(buckets: Map<number, T[]>): number {
   return n;
 }
 
+function blueListUnits(list: readonly BlueUnitRecord[]): number {
+  let n = 0;
+  for (const r of list) n += r.count;
+  return n;
+}
+
+function countBlueUnits(buckets: Map<number, BlueUnitRecord[]>): number {
+  let n = 0;
+  for (const list of buckets.values()) n += blueListUnits(list);
+  return n;
+}
+
+function canonicalCarryBlue(buckets: Map<number, BlueUnitRecord[]>, K: number): void {
+  let highestOccupied = 0;
+  for (const [t, list] of buckets) {
+    if (blueListUnits(list) > 0 && t > highestOccupied) highestOccupied = t;
+  }
+  const limitTier = highestOccupied + 64;
+  for (let t = 1; t <= limitTier; t++) {
+    const list = bucketOf(buckets, t);
+    const W = blueListUnits(list);
+    if (W === 0) {
+      buckets.set(t, []);
+      continue;
+    }
+    if (W >= Number.MAX_SAFE_INTEGER) break;
+    let ratioSum = 0;
+    let xSum = 0;
+    let zSum = 0;
+    for (const r of list) {
+      ratioSum += Math.min(1, Math.max(0, r.hpRatio)) * r.count;
+      xSum += r.x * r.count;
+      zSum += r.z * r.count;
+    }
+    const avgRatio = ratioSum / W;
+    const avgX = xSum / W;
+    const avgZ = zSum / W;
+    const first = list[0];
+    const cool = first?.cool ?? 0;
+    const melee = first?.melee ?? 0;
+
+    const carryUnits = Math.floor(W / K);
+    const rem = W - carryUnits * K;
+    buckets.set(
+      t,
+      rem > 0 ? [{ tier: t, count: rem, hpRatio: avgRatio, x: avgX, z: avgZ, cool, melee }] : [],
+    );
+    if (carryUnits > 0) {
+      if (t + 1 > highestOccupied) highestOccupied = t + 1;
+      bucketOf(buckets, t + 1).push({
+        tier: t + 1,
+        count: carryUnits,
+        hpRatio: avgRatio,
+        x: avgX,
+        z: avgZ,
+        cool,
+        melee,
+      });
+    }
+    if (t >= highestOccupied && carryUnits === 0) break;
+  }
+}
+
+function takeWeightedBlue(list: BlueUnitRecord[], want: number) {
+  let need = want;
+  let ratioSum = 0;
+  let taken = 0;
+  let x = 0;
+  let z = 0;
+  let cool = 0;
+  let melee = 0;
+  while (need > 0) {
+    const last = list[list.length - 1];
+    if (!last) break;
+    const take = Math.min(need, last.count);
+    if (taken === 0) {
+      x = last.x;
+      z = last.z;
+      cool = last.cool;
+      melee = last.melee;
+    }
+    ratioSum += Math.min(1, Math.max(0, last.hpRatio)) * take;
+    taken += take;
+    need -= take;
+    last.count -= take;
+    if (last.count === 0) list.pop();
+  }
+  return { avgRatio: ratioSum / Math.max(1, taken), x, z, cool, melee, taken };
+}
+
 function reduceBlue(
   buckets: Map<number, BlueUnitRecord[]>,
   total: number,
   cap: number,
   K: number,
 ): number {
-  let cur = total;
-  while (cur > cap) {
-    const tier = chooseMergeTier(buckets, K);
-    if (tier < 0) break;
-    const list = bucketOf(buckets, tier);
-    const nTake = Math.min(list.length, K);
-    const nextTier = tier + 1;
-    const next = mergeGroup(list, nTake, (avgRatio, sample) => ({
+  if (total <= cap) return total;
+  canonicalCarryBlue(buckets, K);
+  let cur = countBlueUnits(buckets);
+  let guard = 0;
+  while (cur > cap && guard < 10000) {
+    guard++;
+    // 仅在 cap 小于 base-K 余数上限的极小自定义上限下兜底合并
+    let targetTier = -1;
+    for (const [tier, list] of buckets) {
+      if (blueListUnits(list) >= 2 && (targetTier < 0 || tier < targetTier)) targetTier = tier;
+    }
+    if (targetTier < 0) break;
+    const list = bucketOf(buckets, targetTier);
+    const nTake = Math.min(blueListUnits(list), K);
+    const nextTier = targetTier + 1;
+    const picked = takeWeightedBlue(list, nTake);
+    bucketOf(buckets, nextTier).push({
       tier: nextTier,
-      hpRatio: avgRatio,
-      x: sample[0]?.x ?? 0,
-      z: sample[0]?.z ?? 0,
-      cool: sample[0]?.cool ?? 0,
-      melee: sample[0]?.melee ?? 0,
-    }));
-    bucketOf(buckets, nextTier).push(next);
-    cur -= nTake - 1;
+      hpRatio: picked.avgRatio,
+      x: picked.x,
+      z: picked.z,
+      cool: picked.cool,
+      melee: picked.melee,
+      count: 1,
+    });
+    cur -= picked.taken - 1;
   }
   return cur;
 }
@@ -163,14 +264,16 @@ function writeBlue(world: World, buckets: Map<number, BlueUnitRecord[]>): void {
   let w = 0;
   for (const t of [...buckets.keys()].sort((a, b) => a - b)) {
     for (const rec of bucketOf(buckets, t)) {
-      if (w >= world.bx.length) break;
-      world.bx[w] = rec.x;
-      world.bz[w] = rec.z;
-      world.bcool[w] = rec.cool;
-      world.btier[w] = rec.tier;
-      world.bhp[w] = rec.hpRatio * maxBlueHp(rec.tier, cfg);
-      world.bmelee[w] = rec.melee;
-      w++;
+      for (let c = 0; c < rec.count; c++) {
+        if (w >= world.bx.length) break;
+        world.bx[w] = rec.x;
+        world.bz[w] = rec.z;
+        world.bcool[w] = rec.cool;
+        world.btier[w] = rec.tier;
+        world.bhp[w] = rec.hpRatio * maxBlueHp(rec.tier, cfg);
+        world.bmelee[w] = rec.melee;
+        w++;
+      }
     }
   }
   world.blueCount = w;
@@ -183,7 +286,9 @@ export function enforceBlueSlotCap(world: World): void {
   const cfg = world.config;
   const K = Math.max(2, Math.floor(cfg.tier.mergeK));
   const buckets = collectBlue(world);
-  reduceBlue(buckets, countBuckets(buckets), cfg.limits.blueSlotCap, K);
+  if (countBlueUnits(buckets) > cfg.limits.blueSlotCap) {
+    reduceBlue(buckets, countBlueUnits(buckets), cfg.limits.blueSlotCap, K);
+  }
   writeBlue(world, buckets);
 }
 
@@ -199,7 +304,7 @@ export function addBluePower(
   const K = Math.max(2, Math.floor(cfg.tier.mergeK));
   const cap = cfg.limits.blueSlotCap;
   const buckets = collectBlue(world);
-  const existingCount = countBuckets(buckets);
+  const existingCount = countBlueUnits(buckets);
   const spreadCols = 12;
   let idx = 0;
 
@@ -211,6 +316,7 @@ export function addBluePower(
       z: originZ + ((Math.floor(idx / spreadCols) % 6) - 2.5) * 0.18 + (world.rng() - 0.5) * 0.08,
       cool: world.rng() * cfg.archer.fireInterval,
       melee: 0,
+      count: 1,
     });
     idx++;
   };
@@ -222,7 +328,9 @@ export function addBluePower(
       for (let k = 0; k < part.count; k++) pushOne(part.tier);
     }
   }
-  reduceBlue(buckets, countBuckets(buckets), cap, K);
+  if (existingCount + n > cap) {
+    reduceBlue(buckets, countBlueUnits(buckets), cap, K);
+  }
   writeBlue(world, buckets);
   return n;
 }
@@ -232,21 +340,13 @@ export function multiplyBluePower(world: World, factor: number): void {
   if (m === 1 || world.blueCount === 0) return;
   const cfg = world.config;
   const K = Math.max(2, Math.floor(cfg.tier.mergeK));
-  const src = collectBlue(world);
-  const buckets = new Map<number, BlueUnitRecord[]>();
-  for (const [tier, list] of src) {
-    const dst = bucketOf(buckets, tier);
-    for (const rec of list) {
-      for (let copy = 0; copy < m; copy++) {
-        dst.push({
-          ...rec,
-          x: rec.x + (copy === 0 ? 0 : (copy - m / 2) * 0.2),
-          cool: copy === 0 ? rec.cool : world.rng() * cfg.archer.fireInterval,
-        });
-      }
-    }
+  const buckets = collectBlue(world);
+  for (const list of buckets.values()) {
+    for (const rec of list) rec.count *= m;
   }
-  reduceBlue(buckets, countBuckets(buckets), cfg.limits.blueSlotCap, K);
+  if (countBlueUnits(buckets) > cfg.limits.blueSlotCap) {
+    reduceBlue(buckets, countBlueUnits(buckets), cfg.limits.blueSlotCap, K);
+  }
   writeBlue(world, buckets);
 }
 
