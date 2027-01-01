@@ -10,3 +10,4 @@
 
 - 确立项目治理规范：新增 README、AGENTS、CLAUDE、CONTRIBUTING、LICENSE（MIT）、CREDITS、CHANGELOG 与 PR 模板。
 - 完成首版核心设计、数值模型与分层架构文档（`docs/design.md`、`docs/balance.md`、`docs/architecture.md`）。
+- 实现基础数值配置、阵型移动与石柱碰撞、数字门加减乘触发逻辑。
