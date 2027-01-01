@@ -78,4 +78,55 @@ describe('纯横向移动与自动前推', () => {
       expect(insideX && insideZ).toBe(false);
     }
   });
+
+  it('石柱正挡前方列时蓝兵侧向绕行不卡柱背，能追上锚点并吃到后方同列门', () => {
+    const w = new World(
+      makeTestLevel({
+        segments: [
+          {
+            kind: 'boss',
+            index: 1,
+            zStart: 0,
+            endZ: 200,
+            bossTriggerZ: 200,
+            playerHoldZ: 200,
+            gates: [{ id: 1, x: 0, z: 24, kind: 'unit', op: 'add', value: 6, color: 'blue' }],
+            pillars: [{ id: 1, x: 0, z: 10, width: 4, depth: 1.2, hp: 999999 }],
+            mobs: [],
+            bosses: [],
+            slamDamage: 0,
+          },
+        ],
+        initialBlue: 4,
+        anchorStart: { x: 0, z: 2 },
+      }),
+      1,
+      makeTestConfig((c) => {
+        c.archer.fireInterval = 9999;
+        c.controls.autoAdvanceSpeed = 11;
+      }),
+    );
+    expect(w.pillars.length).toBe(1);
+    const eqBefore = w.blueEquivalent;
+    let maxJamTicks = 0;
+    let curJam = 0;
+    for (let i = 0; i < 150; i++) {
+      w.tick(1 / 60, { dx: 0, dz: 0 });
+      let minBz = Infinity;
+      for (let b = 0; b < w.blueCount; b++) {
+        minBz = Math.min(minBz, w.bz[b]);
+        const insideX = Math.abs(w.bx[b] - 0) < 2;
+        const insideZ = Math.abs(w.bz[b] - 10) < 0.6;
+        expect(insideX && insideZ).toBe(false);
+      }
+      if (w.anchorZ - minBz > 4.5) {
+        curJam++;
+        maxJamTicks = Math.max(maxJamTicks, curJam);
+      } else {
+        curJam = 0;
+      }
+    }
+    expect(maxJamTicks).toBeLessThan(45);
+    expect(w.blueEquivalent).toBeGreaterThan(eqBefore);
+  });
 });

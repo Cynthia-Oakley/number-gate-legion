@@ -40,6 +40,9 @@ export interface LevelCurveConfig {
   eliteBossHpMul: number;
   eliteReinforceMul: number;
   endlessGrowth: number;
+  endlessBossGrowth: number;
+  endlessBossHpRampStartIndex: number;
+  endlessInitialBlue: number;
   endlessAddGrowth: number;
   endlessSlamGrowth: number;
   endlessBaseSingleChance: number;
@@ -49,6 +52,9 @@ export interface LevelCurveConfig {
   endlessBossWeight: number;
   endlessEliteWeight: number;
   endlessEliteMinIndex: number;
+  endlessMulChance: number;
+  endlessWeaponGates: number;
+  endlessRightMulGate: boolean;
   endlessSingleBossChance: number;
   milestoneSegments: number;
   themeSpanSegments: number;
@@ -90,7 +96,7 @@ export const LEVEL_CURVE: LevelCurveConfig = {
   slamDamageBase: 12,
   bossEscortShare: 0.35,
   mobGroupWeights: [0.6, 0.4],
-  columnsX: [5.8, 0, -5.8],
+  columnsX: [-4.8, 4.8],
   choiceRowsPerSegment: 3,
   choiceRowStartOffset: 46,
   choiceRowSpacing: 12,
@@ -109,9 +115,12 @@ export const LEVEL_CURVE: LevelCurveConfig = {
   dualBossHpMul: 0.72,
   eliteBossHpMul: 1.2,
   eliteReinforceMul: 1.2,
-  endlessGrowth: 1.26,
-  endlessAddGrowth: 1.2,
-  endlessSlamGrowth: 1.12,
+  endlessGrowth: 1.25,
+  endlessBossGrowth: 3.0,
+  endlessBossHpRampStartIndex: 3,
+  endlessInitialBlue: 24,
+  endlessAddGrowth: 1.35,
+  endlessSlamGrowth: 3.2,
   endlessBaseSingleChance: 0.65,
   endlessSingleChanceDecay: 0.02,
   endlessMinSingleChance: 0.3,
@@ -119,6 +128,9 @@ export const LEVEL_CURVE: LevelCurveConfig = {
   endlessBossWeight: 5,
   endlessEliteWeight: 2,
   endlessEliteMinIndex: 6,
+  endlessMulChance: 0.14,
+  endlessWeaponGates: 1,
+  endlessRightMulGate: false,
   endlessSingleBossChance: 0.62,
   milestoneSegments: 6,
   themeSpanSegments: 4,
@@ -135,7 +147,7 @@ export const LEVEL_THEMES: LevelTheme[] = [
     description: '近战红兵与大锤 Boss 教学，单 Boss 压力，纯弓入门',
     minSegments: 4,
     maxSegments: 4,
-    segmentWeights: { supply: 0.14, ambush: 0.36, boss: 0.5, elite: 0 },
+    segmentWeights: { supply: 0.06, ambush: 0.38, boss: 0.56, elite: 0 },
     bossWeights: { hammer: 10, charger: 0, burn: 0, freeze: 0, meteor: 0 },
     redKindWeights: { melee: 0.88, shield: 0.12, rusher: 0, thrower: 0 },
     singleBossChance: 1,

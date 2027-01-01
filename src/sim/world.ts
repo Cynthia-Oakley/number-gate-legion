@@ -190,7 +190,7 @@ export class World {
           name: '无尽模式',
           themeId: 'endless',
           themeName: '无尽远征',
-          initialBlue: initialBluePower(1, curve),
+          initialBlue: curve.endlessInitialBlue,
           anchorStart: { x: 0, z: 2 },
           bounds: { minX: -9, maxX: 9 },
           segments: [
@@ -274,6 +274,9 @@ export class World {
       hazardLostCount: 0,
     };
 
+    if (runMode === 'endless' && !('segments' in optionsOrLevel) && !optionsOrLevel.levelConfig) {
+      canonicalInitialPower = this.level.initialBlue;
+    }
     if (canonicalInitialPower !== null) {
       spawnBlueCanonicalPower(this, canonicalInitialPower);
     } else {
