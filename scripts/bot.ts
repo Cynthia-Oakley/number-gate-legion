@@ -225,7 +225,7 @@ export function runHeadlessGame(
     policy,
     phase: world.phase,
     timeSeconds: +world.time.toFixed(2),
-    wavesReached: world.wave,
+    wavesReached: world.currentSegment,
     blueRemaining: world.blueCount,
     peakBlue: world.stats.peakBlue,
     gateGain: world.stats.gateGain,

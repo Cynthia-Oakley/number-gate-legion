@@ -4,12 +4,21 @@ export interface BalanceConfig {
     damage: number;
     fireInterval: number;
     range: number;
-    coneHalfAngleDeg: number;
     hitRadius: number;
   };
   arrow: {
     speed: number;
     maxActive: number;
+  };
+  tier: {
+    mergeK: number;
+    maxSafeTier: number;
+  };
+  weapon: {
+    damageMul: number;
+    streamsEveryLevels: number;
+    maxStreams: number;
+    streamSpacing: number;
   };
   squad: {
     spacingX: number;
@@ -24,7 +33,6 @@ export interface BalanceConfig {
     autoAdvanceSpeed: number;
   };
   collision: {
-    anchorRadius: number;
     soldierRadius: number;
   };
   gate: {
@@ -34,7 +42,7 @@ export interface BalanceConfig {
     overlapPadZ: number;
   };
   red: {
-    hp: number;
+    baseHp: number;
     speed: number;
     activationRange: number;
     meleeRange: number;
@@ -42,50 +50,64 @@ export interface BalanceConfig {
     attackInterval: number;
     hitRadius: number;
     guardLeash: number;
+    damageBase: number;
+    blueDamageInterval: number;
+    blueMeleeBaseDamage: number;
   };
   boss: {
     speed: number;
+    chaseXSpeed: number;
+    standoffDist: number;
     slamTriggerDist: number;
     slamRadius: number;
     windup: number;
     recover: number;
     bodyRadius: number;
+    slamDamageBase: number;
   };
-  wave: {
-    clearThreshold: number;
-    intermission: number;
+  segment: {
+    intermissionSeconds: number;
+    despawnBehind: number;
   };
   limits: {
-    blue: number;
-    red: number;
+    blueSlotCap: number;
+    redSlotCap: number;
   };
 }
 
 export const BALANCE: BalanceConfig = {
-  archer: { hp: 1, damage: 1, fireInterval: 0.5, range: 38, coneHalfAngleDeg: 14, hitRadius: 0.3 },
-  arrow: { speed: 45, maxActive: 4000 },
-  squad: { spacingX: 0.65, spacingZ: 0.6, maxWidth: 9, followSpeed: 11, jitter: 0.15 },
-  controls: { moveSpeed: 12, autoAdvance: false, autoAdvanceSpeed: 3.0 },
-  collision: { anchorRadius: 1.0, soldierRadius: 0.25 },
-  gate: { halfWidth: 1.2, halfDepth: 0.35, overlapPadX: 0.2, overlapPadZ: 0.35 },
+  archer: { hp: 4, damage: 1, fireInterval: 0.5, range: 38, hitRadius: 0.3 },
+  arrow: { speed: 45, maxActive: 3000 },
+  tier: { mergeK: 3, maxSafeTier: 30 },
+  weapon: { damageMul: 1.25, streamsEveryLevels: 3, maxStreams: 5, streamSpacing: 0.75 },
+  squad: { spacingX: 0.65, spacingZ: 0.6, maxWidth: 7.0, followSpeed: 14, jitter: 0.12 },
+  controls: { moveSpeed: 14, autoAdvance: true, autoAdvanceSpeed: 7 },
+  collision: { soldierRadius: 0.25 },
+  gate: { halfWidth: 1.2, halfDepth: 0.35, overlapPadX: 0.25, overlapPadZ: 0.35 },
   red: {
-    hp: 1,
-    speed: 2.2,
-    activationRange: 45,
-    meleeRange: 0.7,
+    baseHp: 3,
+    speed: 3.2,
+    activationRange: 28,
+    meleeRange: 0.75,
     firstHitDelay: 0.4,
     attackInterval: 0.8,
-    hitRadius: 0.3,
+    hitRadius: 0.32,
     guardLeash: 5.5,
+    damageBase: 1,
+    blueDamageInterval: 0.5,
+    blueMeleeBaseDamage: 1,
   },
   boss: {
-    speed: 4.4,
-    slamTriggerDist: 5.0,
-    slamRadius: 6.8,
-    windup: 1.15,
+    speed: 5,
+    chaseXSpeed: 6,
+    standoffDist: 12,
+    slamTriggerDist: 12.5,
+    slamRadius: 5.6,
+    windup: 1.2,
     recover: 1.2,
-    bodyRadius: 1.5,
+    bodyRadius: 1.9,
+    slamDamageBase: 8,
   },
-  wave: { clearThreshold: 10, intermission: 1.5 },
-  limits: { blue: 1500, red: 3000 },
+  segment: { intermissionSeconds: 1.0, despawnBehind: 22 },
+  limits: { blueSlotCap: 160, redSlotCap: 180 },
 };

@@ -1,3 +1,4 @@
+import type { BalanceConfig } from '../../config/balance';
 import { pushCircleOutOfAabb, segmentAabbT, segmentCircleT } from '../geometry';
 import { hash01 } from '../rng';
 import type { BossState, PillarState } from '../types';
@@ -17,144 +18,39 @@ const deadArrowScratch = new Uint8Array(5000);
 
 type CandidateKind = 1 | 2 | 3;
 
-interface Candidate {
-  kind: CandidateKind;
-  index: number;
-  distSq: number;
-  tx: number;
-  tz: number;
-}
-
 function pillarAabb(p: PillarState): [number, number, number, number] {
   return [p.x - p.width / 2, p.x + p.width / 2, p.z - p.depth / 2, p.z + p.depth / 2];
 }
 
-function isTargetVisible(
-  world: World,
-  sx: number,
-  sz: number,
-  tx: number,
-  tz: number,
-  targetIsPillarIdx: number,
-  targetKind: CandidateKind,
-  targetRadius: number,
-): boolean {
-  const tTarget =
-    targetKind === 3
-      ? segmentAabbT(sx, sz, tx, tz, ...pillarAabb(world.pillars[targetIsPillarIdx]))
-      : segmentCircleT(sx, sz, tx, tz, tx, tz, targetRadius);
-  const tSelf = tTarget ?? 0;
-  for (let i = 0; i < world.pillars.length; i++) {
-    const p = world.pillars[i];
-    if (!p.alive) continue;
-    if (targetKind === 3 && i === targetIsPillarIdx) continue;
-    const tP = segmentAabbT(sx, sz, tx, tz, ...pillarAabb(p));
-    if (tP !== null && tP < tSelf - 1e-4) return false;
-  }
-  return true;
-}
-
-function acquireTarget(world: World, i: number): Candidate | null {
-  const sx = world.bx[i];
-  const sz = world.bz[i];
-  const rangeSq = world.config.archer.range * world.config.archer.range;
-  const coneRad = (world.config.archer.coneHalfAngleDeg * Math.PI) / 180;
-
-  let best: Candidate | null = null;
-  const consider = (
-    kind: CandidateKind,
-    index: number,
-    centerX: number,
-    centerZ: number,
-    aimX: number,
-    aimZ: number,
-    targetSpan: number,
-    pillarIdx: number,
-  ) => {
-    const dx = centerX - sx;
-    const dz = centerZ - sz;
-    const distSq = dx * dx + dz * dz;
-    if (distSq > rangeSq || dz <= 0) return;
-    const dist = Math.sqrt(distSq);
-    const slack = Math.asin(Math.min(1, targetSpan / Math.max(dist, targetSpan + 1e-4)));
-    if (Math.atan2(Math.abs(dx), dz) > coneRad + slack) return;
-    if (!isTargetVisible(world, sx, sz, aimX, aimZ, pillarIdx, kind, targetSpan)) return;
-    const aimDx = aimX - sx;
-    const aimDz = aimZ - sz;
-    const aimDistSq = aimDx * aimDx + aimDz * aimDz;
-    if (
-      !best ||
-      aimDistSq < best.distSq - 1e-6 ||
-      (Math.abs(aimDistSq - best.distSq) <= 1e-6 && kind < best.kind)
-    ) {
-      best = { kind, index, distSq: aimDistSq, tx: aimX, tz: aimZ };
-    }
-  };
-
-  for (let j = 0; j < world.redCount; j++) {
-    if (world.rhp[j] <= 0) continue;
-    if ((world.redReservations.get(world.ruid[j]) ?? 0) >= world.rhp[j] - 1e-6) continue;
-    consider(
-      1,
-      j,
-      world.rx[j],
-      world.rz[j],
-      world.rx[j],
-      world.rz[j],
-      world.config.red.hitRadius,
-      -1,
-    );
-  }
-  for (let b = 0; b < world.bosses.length; b++) {
-    const boss = world.bosses[b];
-    if (boss.hp <= 0) continue;
-    consider(2, b, boss.x, boss.z, boss.x, boss.z, world.config.boss.bodyRadius, -1);
-  }
-  for (let p = 0; p < world.pillars.length; p++) {
-    const pillar = world.pillars[p];
-    if (!pillar.alive) continue;
-    const halfW = pillar.width / 2;
-    const aimX = Math.min(Math.max(sx, pillar.x - halfW + 0.25), pillar.x + halfW - 0.25);
-    const aimZ = pillar.z - pillar.depth / 2;
-    consider(3, p, pillar.x, pillar.z, aimX, aimZ, halfW * 0.9, p);
-  }
-  return best;
+export function weaponStreamCount(level: number, cfg: BalanceConfig): number {
+  const safeLevel = Number.isFinite(level) ? Math.max(0, level) : 0;
+  const per = Math.max(1, Math.floor(cfg.weapon.streamsEveryLevels));
+  return Math.min(cfg.weapon.maxStreams, 1 + Math.floor(safeLevel / per));
 }
 
 export function updateBlueShooting(dt: number, world: World): void {
   let shots = 0;
-  const interval = world.config.archer.fireInterval;
+  const cfg = world.config;
+  const interval = cfg.archer.fireInterval;
+  const streams = weaponStreamCount(world.weaponLevel, cfg);
+  const weaponMul = cfg.weapon.damageMul ** world.weaponLevel;
+  const spacing = cfg.weapon.streamSpacing;
   for (let i = 0; i < world.blueCount; i++) {
     world.bcool[i] -= dt;
     if (world.bcool[i] > 0) continue;
-    const target = acquireTarget(world, i);
-    if (!target || world.arrowCount >= world.config.arrow.maxActive) {
-      world.bcool[i] = 0;
-      continue;
-    }
-    const tx = target.tx;
-    const tz = target.tz;
-
-    const vx = tx - world.bx[i];
-    const vz = tz - world.bz[i];
-    const vLen = Math.hypot(vx, vz) || 1;
-    const k = world.arrowCount++;
-    world.ax[k] = world.bx[i];
-    world.az[k] = world.bz[i];
-    world.vx[k] = (vx / vLen) * world.config.arrow.speed;
-    world.vz[k] = (vz / vLen) * world.config.arrow.speed;
-    world.age[k] = 0;
     world.bcool[i] = interval;
-    shots++;
-    if (target.kind === 1) {
-      const uid = world.ruid[target.index];
-      world.aresUid[k] = uid;
-      world.redReservations.set(
-        uid,
-        (world.redReservations.get(uid) ?? 0) + world.config.archer.damage,
-      );
-    } else {
-      world.aresUid[k] = -1;
+    const tierFactor = cfg.tier.mergeK ** (Math.max(1, world.btier[i] || 1) - 1);
+    const dmg = cfg.archer.damage * tierFactor * weaponMul;
+    for (let s = 0; s < streams; s++) {
+      if (world.arrowCount >= cfg.arrow.maxActive || world.arrowCount >= world.ax.length) break;
+      const k = world.arrowCount++;
+      world.ax[k] = world.bx[i] + (s - (streams - 1) / 2) * spacing;
+      world.az[k] = world.bz[i];
+      world.vx[k] = 0;
+      world.vz[k] = cfg.arrow.speed;
+      world.age[k] = 0;
+      world.admg[k] = dmg;
+      shots++;
     }
   }
   if (shots > 0) world.events.push({ type: 'shoot', count: shots });
@@ -173,14 +69,18 @@ export function cleanupDeadBosses(world: World): void {
 export function updateArrows(dt: number, world: World): void {
   deadArrowScratch.fill(0, 0, world.arrowCount);
   deadRedScratch.fill(0, 0, world.redCount);
-  const dmg = world.config.archer.damage;
   const maxLife = world.config.archer.range / world.config.arrow.speed;
+  const rHit = world.config.red.hitRadius;
 
   for (let a = 0; a < world.arrowCount; a++) {
     const x0 = world.ax[a];
     const z0 = world.az[a];
     const x1 = x0 + world.vx[a] * dt;
     const z1 = z0 + world.vz[a] * dt;
+    const segMinX = Math.min(x0, x1) - rHit - 0.01;
+    const segMaxX = Math.max(x0, x1) + rHit + 0.01;
+    const segMinZ = Math.min(z0, z1) - rHit - 0.01;
+    const segMaxZ = Math.max(z0, z1) + rHit + 0.01;
 
     let bestT = Infinity;
     let hitKind: CandidateKind | 0 = 0;
@@ -188,15 +88,9 @@ export function updateArrows(dt: number, world: World): void {
 
     for (let r = 0; r < world.redCount; r++) {
       if (deadRedScratch[r] || world.rhp[r] <= 0) continue;
-      const t = segmentCircleT(
-        x0,
-        z0,
-        x1,
-        z1,
-        world.rx[r],
-        world.rz[r],
-        world.config.red.hitRadius + 0.06,
-      );
+      if (world.rx[r] < segMinX || world.rx[r] > segMaxX) continue;
+      if (world.rz[r] < segMinZ || world.rz[r] > segMaxZ) continue;
+      const t = segmentCircleT(x0, z0, x1, z1, world.rx[r], world.rz[r], rHit);
       if (t !== null && t < bestT) {
         bestT = t;
         hitKind = 1;
@@ -227,6 +121,7 @@ export function updateArrows(dt: number, world: World): void {
     world.ax[a] = hitKind !== 0 ? x0 + (x1 - x0) * bestT : x1;
     world.az[a] = hitKind !== 0 ? z0 + (z1 - z0) * bestT : z1;
     world.age[a] += dt;
+    const dmg = world.admg[a];
 
     if (hitKind === 1) {
       const r = hitIndex;
@@ -269,6 +164,8 @@ export function updateArrows(dt: number, world: World): void {
 }
 
 export function updateRedMovement(dt: number, world: World): void {
+  buildBlueGrid(world);
+  const meleeRange = world.config.red.meleeRange;
   for (let i = 0; i < world.redCount; i++) {
     const dx = world.anchorX - world.rx[i];
     const dz = world.anchorZ - world.rz[i];
@@ -281,18 +178,12 @@ export function updateRedMovement(dt: number, world: World): void {
         continue;
       }
     }
-    if (distToAnchor <= world.config.red.meleeRange * 0.7 && !world.rguard[i]) continue;
-    const uid = world.ruid[i];
-    let tx = world.anchorX + (hash01(uid * 3 + 1) - 0.5) * 5.0;
-    let tz = world.anchorZ + (hash01(uid * 3 + 2) - 0.5) * 4.0;
+    let tx = world.anchorX + (hash01(world.ruid[i] * 3 + 1) - 0.5) * 4.0;
+    let tz = world.anchorZ + (hash01(world.ruid[i] * 3 + 2) - 0.5) * 3.0;
     if (world.rguard[i]) {
       const leash = world.config.red.guardLeash;
       tz = Math.min(Math.max(tz, world.rhomeZ[i] - leash), world.rhomeZ[i] + 3);
       tx = Math.min(Math.max(tx, world.rhomeX[i] - 6), world.rhomeX[i] + 6);
-      const dtHome = Math.hypot(tx - world.rx[i], tz - world.rz[i]);
-      if (dtHome < 0.2 && distToAnchor > 6) continue;
-    } else if (distToAnchor <= world.config.red.meleeRange * 0.7) {
-      continue;
     }
     const vx = tx - world.rx[i];
     const vz = tz - world.rz[i];
@@ -301,6 +192,9 @@ export function updateRedMovement(dt: number, world: World): void {
     const step = Math.min(d, world.config.red.speed * dt);
     let nx = world.rx[i] + (vx / d) * step;
     let nz = world.rz[i] + (vz / d) * step;
+    if (findNearestBlueInRange(world, nx, nz, meleeRange * 0.9, deadBlueScratch).idx >= 0) {
+      continue;
+    }
     for (let p = 0; p < world.pillars.length; p++) {
       const pillar = world.pillars[p];
       if (!pillar.alive) continue;
@@ -345,7 +239,7 @@ function findNearestBlueInRange(
   z: number,
   range: number,
   deadBlue: Uint8Array,
-): number {
+): { idx: number; distSq: number } {
   const rSq = range * range;
   let bestJ = -1;
   let bestD = rSq;
@@ -362,7 +256,7 @@ function findNearestBlueInRange(
       const base = cell * BUCKET_CAP;
       for (let k = 0; k < n; k++) {
         const j = gridBuckets[base + k];
-        if (deadBlue[j]) continue;
+        if (deadBlue[j] || world.bhp[j] <= 0) continue;
         const vx = world.bx[j] - x;
         const vz = world.bz[j] - z;
         const dSq = vx * vx + vz * vz;
@@ -373,7 +267,7 @@ function findNearestBlueInRange(
       }
     }
   }
-  return bestJ;
+  return { idx: bestJ, distSq: bestD };
 }
 
 export function updateMelee(dt: number, world: World): void {
@@ -381,38 +275,73 @@ export function updateMelee(dt: number, world: World): void {
   deadBlueScratch.fill(0, 0, world.blueCount);
   deadRedScratch.fill(0, 0, world.redCount);
   const range = world.config.red.meleeRange;
-  let lostBlue = 0;
+  const K = world.config.tier.mergeK;
 
+  // 蓝兵近战反击（单体）
+  for (let j = 0; j < world.blueCount; j++) {
+    if (world.bhp[j] <= 0 || deadBlueScratch[j]) continue;
+    world.bmelee[j] -= dt;
+    if (world.bmelee[j] > 0) continue;
+    let bestR = -1;
+    let bestD = range * range;
+    for (let r = 0; r < world.redCount; r++) {
+      if (deadRedScratch[r] || world.rhp[r] <= 0) continue;
+      const dx = world.rx[r] - world.bx[j];
+      const dz = world.rz[r] - world.bz[j];
+      const dSq = dx * dx + dz * dz;
+      if (dSq <= bestD) {
+        bestD = dSq;
+        bestR = r;
+      }
+    }
+    if (bestR < 0) {
+      if (world.bmelee[j] < 0) world.bmelee[j] = 0;
+      continue;
+    }
+    const blueDmg =
+      K ** (Math.max(1, world.btier[j] || 1) - 1) * world.config.red.blueMeleeBaseDamage;
+    const beforeRedHp = world.rhp[bestR];
+    world.rhp[bestR] -= blueDmg;
+    world.recordDamage(Math.min(beforeRedHp, blueDmg));
+    world.bmelee[j] = world.config.red.blueDamageInterval;
+    if (world.rhp[bestR] <= 0 && !deadRedScratch[bestR]) {
+      deadRedScratch[bestR] = 1;
+      world.stats.redKilled++;
+      world.events.push({ type: 'mobDie', x: world.rx[bestR], z: world.rz[bestR], faction: 'red' });
+    }
+  }
+
+  // 红兵近战攻击（每次冷却 1 个最近目标）
+  let lostBlue = 0;
+  let lostPower = 0;
   for (let i = 0; i < world.redCount; i++) {
+    if (deadRedScratch[i] || world.rhp[i] <= 0) continue;
     const near = findNearestBlueInRange(world, world.rx[i], world.rz[i], range, deadBlueScratch);
-    if (near < 0) continue;
+    if (near.idx < 0) continue;
     world.rcool[i] -= dt;
     if (world.rcool[i] > 0) continue;
-
-    const targetBlue = findNearestBlueInRange(
-      world,
-      world.rx[i],
-      world.rz[i],
-      range,
-      deadBlueScratch,
-    );
-    if (targetBlue < 0) continue;
-    deadRedScratch[i] = 1;
-    deadBlueScratch[targetBlue] = 1;
-    lostBlue++;
-    world.events.push({ type: 'mobDie', x: world.rx[i], z: world.rz[i], faction: 'red' });
-    world.events.push({
-      type: 'mobDie',
-      x: world.bx[targetBlue],
-      z: world.bz[targetBlue],
-      faction: 'blue',
-    });
+    const targetBlue = near.idx;
+    const redDmg = world.config.red.damageBase * K ** (Math.max(1, world.rtier[i] || 1) - 1);
+    world.bhp[targetBlue] -= redDmg;
+    world.rcool[i] = world.config.red.attackInterval;
+    if (world.bhp[targetBlue] <= 0 && !deadBlueScratch[targetBlue]) {
+      deadBlueScratch[targetBlue] = 1;
+      lostBlue++;
+      lostPower += K ** (Math.max(1, world.btier[targetBlue] || 1) - 1);
+      world.events.push({
+        type: 'mobDie',
+        x: world.bx[targetBlue],
+        z: world.bz[targetBlue],
+        faction: 'blue',
+      });
+    }
   }
 
   if (lostBlue > 0) {
     world.stats.meleeLost += lostBlue;
-    world.compactBlues(deadBlueScratch);
+    world.stats.powerLostMelee += lostPower;
   }
+  world.compactBlues(deadBlueScratch);
   world.compactReds(deadRedScratch);
 }
 

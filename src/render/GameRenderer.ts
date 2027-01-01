@@ -50,6 +50,13 @@ export class GameRenderer {
   >();
   private readonly bossRigs = new Map<number, { rig: BossRig; lastHp: number; flash: number }>();
   private readonly warningCircles: THREE.Group[] = [];
+  private readonly bridgeMesh: THREE.Mesh;
+  private readonly curbMeshes: THREE.Mesh[] = [];
+  private readonly seamMeshes: THREE.Mesh[] = [];
+  private readonly groundMesh: THREE.Mesh;
+  private readonly backdropGroup = new THREE.Group();
+  private readonly gateBoxGeo = new THREE.BoxGeometry(2.3, 1.55, 0.28);
+  private readonly gatePlaneGeo = new THREE.PlaneGeometry(2.15, 1.1);
   private readonly rings: RingItem[] = [];
   private readonly corpses: CorpseItem[] = [];
   private ringCursor = 0;
@@ -98,67 +105,69 @@ export class GameRenderer {
     this.scene.add(dir);
 
     const bridgeMat = new THREE.MeshLambertMaterial({ color: 0xc9c5ba });
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(16.5, 2, 260), bridgeMat);
-    bridge.position.set(0, -1, 110);
-    this.scene.add(bridge);
+    this.bridgeMesh = new THREE.Mesh(new THREE.BoxGeometry(21.6, 2, 280), bridgeMat);
+    this.scene.add(this.bridgeMesh);
 
     const curbMat = new THREE.MeshLambertMaterial({ color: 0xb4afa2 });
     for (const side of [-1, 1]) {
-      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.85, 260), curbMat);
-      curb.position.set(side * 8.35, 0.2, 110);
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.85, 280), curbMat);
+      curb.position.set(side * 9.8, 0.2, 0);
       this.scene.add(curb);
+      this.curbMeshes.push(curb);
     }
     const lineMat = new THREE.MeshBasicMaterial({ color: 0xbdb8ab });
-    for (let z = -10; z < 240; z += 5) {
-      const seam = new THREE.Mesh(new THREE.PlaneGeometry(16, 0.07), lineMat);
+    const seamGeo = new THREE.PlaneGeometry(19.2, 0.07);
+    for (let i = 0; i < 64; i++) {
+      const seam = new THREE.Mesh(seamGeo, lineMat);
       seam.rotation.x = -Math.PI / 2;
-      seam.position.set(0, 0.012, z);
       this.scene.add(seam);
+      this.seamMeshes.push(seam);
     }
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(800, 800),
+    this.groundMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(1200, 1200),
       new THREE.MeshLambertMaterial({ color: 0xdfdbd1 }),
     );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -2;
-    this.scene.add(ground);
+    this.groundMesh.rotation.x = -Math.PI / 2;
+    this.groundMesh.position.y = -2;
+    this.scene.add(this.groundMesh);
 
     const texA = createInkTexture(101);
     const texB = createInkTexture(202);
     const inkMatA = new THREE.MeshBasicMaterial({ map: texA, transparent: false });
     const inkMatB = new THREE.MeshBasicMaterial({ map: texB, transparent: false });
-    const backA = new THREE.Mesh(new THREE.PlaneGeometry(240, 80), inkMatA);
+    const backA = new THREE.Mesh(new THREE.PlaneGeometry(260, 80), inkMatA);
     backA.position.set(0, 24, 185);
     backA.rotation.y = Math.PI;
-    this.scene.add(backA);
+    this.backdropGroup.add(backA);
     const backB = new THREE.Mesh(new THREE.PlaneGeometry(180, 62), inkMatB);
-    backB.position.set(-65, 18, 155);
+    backB.position.set(-75, 18, 155);
     backB.rotation.y = Math.PI - 0.25;
-    this.scene.add(backB);
+    this.backdropGroup.add(backB);
     const backC = new THREE.Mesh(new THREE.PlaneGeometry(180, 62), inkMatB);
-    backC.position.set(65, 18, 155);
+    backC.position.set(75, 18, 155);
     backC.rotation.y = Math.PI + 0.25;
-    this.scene.add(backC);
+    this.backdropGroup.add(backC);
     for (const side of [-1, 1]) {
-      const wall = new THREE.Mesh(new THREE.PlaneGeometry(260, 62), side < 0 ? inkMatB : inkMatA);
-      wall.position.set(side * 29, 22, 85);
+      const wall = new THREE.Mesh(new THREE.PlaneGeometry(300, 62), side < 0 ? inkMatB : inkMatA);
+      wall.position.set(side * 34, 22, 85);
       wall.rotation.y = side < 0 ? Math.PI / 2 - 0.18 : -Math.PI / 2 + 0.18;
-      this.scene.add(wall);
-      const outer = new THREE.Mesh(new THREE.PlaneGeometry(280, 85), side < 0 ? inkMatA : inkMatB);
-      outer.position.set(side * 42, 32, 85);
+      this.backdropGroup.add(wall);
+      const outer = new THREE.Mesh(new THREE.PlaneGeometry(320, 85), side < 0 ? inkMatA : inkMatB);
+      outer.position.set(side * 48, 32, 85);
       outer.rotation.y = side < 0 ? Math.PI / 2 - 0.25 : -Math.PI / 2 + 0.25;
-      this.scene.add(outer);
+      this.backdropGroup.add(outer);
     }
+    this.scene.add(this.backdropGroup);
 
     this.blueMesh = new THREE.InstancedMesh(
       createSoldierGeometry('archer'),
       new THREE.MeshLambertMaterial({ color: FACTION_COLORS.blue }),
-      BALANCE.limits.blue,
+      BALANCE.limits.blueSlotCap,
     );
     this.redMesh = new THREE.InstancedMesh(
       createSoldierGeometry('red'),
       new THREE.MeshLambertMaterial({ color: FACTION_COLORS.red }),
-      BALANCE.limits.red,
+      BALANCE.limits.redSlotCap,
     );
     for (const m of [this.blueMesh, this.redMesh]) {
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -400,7 +409,10 @@ export class GameRenderer {
       seen.add(g.id);
       let entry = this.gateGroups.get(g.id);
       if (!entry || entry.ref !== g) {
-        if (entry) this.scene.remove(entry.group);
+        if (entry) {
+          this.scene.remove(entry.group);
+          disposeTree(entry.group, false, false);
+        }
         const group = new THREE.Group();
         const hex =
           g.color === 'yellow'
@@ -408,15 +420,18 @@ export class GameRenderer {
             : g.color === 'red'
               ? FACTION_COLORS.gateRed
               : FACTION_COLORS.gateBlue;
-        const body = new THREE.Mesh(
-          new THREE.BoxGeometry(2.3, 1.55, 0.28),
-          new THREE.MeshLambertMaterial({ color: hex }),
-        );
+        const body = new THREE.Mesh(this.gateBoxGeo, new THREE.MeshLambertMaterial({ color: hex }));
         group.add(body);
         const label =
-          g.op === 'mul' ? `×${g.value}` : g.op === 'sub' ? `-${g.value}` : `+${g.value}`;
+          g.kind === 'weapon'
+            ? `武+${g.value}`
+            : g.op === 'mul'
+              ? `×${g.value}`
+              : g.op === 'sub'
+                ? `-${g.value}`
+                : `+${g.value}`;
         const tex = this.makeGateTexture(label, g.color);
-        const planeGeo = new THREE.PlaneGeometry(2.15, 1.1);
+        const planeGeo = this.gatePlaneGeo;
         const front = new THREE.Mesh(
           planeGeo,
           new THREE.MeshBasicMaterial({ map: tex, transparent: true }),
@@ -439,6 +454,7 @@ export class GameRenderer {
     for (const [id, entry] of this.gateGroups) {
       if (!seen.has(id)) {
         this.scene.remove(entry.group);
+        disposeTree(entry.group, false, false);
         this.gateGroups.delete(id);
       }
     }
@@ -465,7 +481,12 @@ export class GameRenderer {
       entry.mesh.material.emissive.setHex(entry.flash > 0 ? 0x777777 : 0x000000);
     }
     for (const [id, entry] of this.pillarMeshes) {
-      if (!seen.has(id)) entry.mesh.visible = false;
+      if (!seen.has(id)) {
+        this.scene.remove(entry.mesh);
+        entry.mesh.geometry.dispose();
+        entry.mesh.material.dispose();
+        this.pillarMeshes.delete(id);
+      }
     }
   }
 
@@ -512,6 +533,7 @@ export class GameRenderer {
     for (const [id, entry] of this.bossRigs) {
       if (!seen.has(id)) {
         this.scene.remove(entry.rig.group);
+        disposeTree(entry.rig.group, true, false);
         this.bossRigs.delete(id);
       }
     }
@@ -656,15 +678,34 @@ export class GameRenderer {
     this.camera.position.x += sx;
     this.camera.position.y += sy;
     this.camera.lookAt(world.anchorX * 0.35 + sx, 0, world.anchorZ + 8);
+    this.bridgeMesh.position.set(0, -1, world.anchorZ + 80);
+    for (const curb of this.curbMeshes) curb.position.z = world.anchorZ + 80;
+    const seamBase = Math.floor((world.anchorZ - 35) / 5) * 5;
+    for (let i = 0; i < this.seamMeshes.length; i++) {
+      this.seamMeshes[i].position.set(0, 0.012, seamBase + i * 5);
+    }
+    this.groundMesh.position.set(0, -2, world.anchorZ + 60);
+    this.backdropGroup.position.z = world.anchorZ;
+
     this.renderer.render(this.scene, this.camera);
   }
 
   resetVisuals(): void {
-    for (const [, e] of this.gateGroups) this.scene.remove(e.group);
+    for (const [, e] of this.gateGroups) {
+      this.scene.remove(e.group);
+      disposeTree(e.group, false, false);
+    }
     this.gateGroups.clear();
-    for (const [, e] of this.pillarMeshes) this.scene.remove(e.mesh);
+    for (const [, e] of this.pillarMeshes) {
+      this.scene.remove(e.mesh);
+      e.mesh.geometry.dispose();
+      e.mesh.material.dispose();
+    }
     this.pillarMeshes.clear();
-    for (const [, e] of this.bossRigs) this.scene.remove(e.rig.group);
+    for (const [, e] of this.bossRigs) {
+      this.scene.remove(e.rig.group);
+      disposeTree(e.rig.group, true, false);
+    }
     this.bossRigs.clear();
     for (const cg of this.warningCircles) cg.visible = false;
     for (const r of this.rings) {
@@ -684,9 +725,32 @@ export class GameRenderer {
   dispose(): void {
     window.removeEventListener('resize', this.resize);
     this.resetVisuals();
+    for (const tex of this.gateTexCache.values()) tex.dispose();
+    this.gateTexCache.clear();
+    this.gateBoxGeo.dispose();
+    this.gatePlaneGeo.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
+}
+
+function disposeTree(
+  root: THREE.Object3D,
+  disposeGeometry: boolean,
+  disposeTextures: boolean,
+): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    if (disposeGeometry) mesh.geometry.dispose();
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      if (disposeTextures && (m as THREE.MeshBasicMaterial).map) {
+        (m as THREE.MeshBasicMaterial).map?.dispose();
+      }
+      m.dispose();
+    }
+  });
 }
 
 function bcfgRadius(world: World): number {

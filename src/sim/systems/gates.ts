@@ -35,7 +35,7 @@ export function updateGates(world: World): void {
     if (!touched) continue;
     g.alive = false;
     const before = world.blueCount;
-    const after = computeGateCount(before, g.op, g.value, world.config.limits.blue);
+    const after = computeGateCount(before, g.op, g.value, world.config.limits.blueSlotCap);
     const originX = g.x;
     const originZ = g.z;
     if (after > before) {
