@@ -41,7 +41,7 @@ export interface SegmentDef {
   gates: GateDef[];
   pillars: PillarDef[];
   mobs: MobGroupDef[];
-  boss: { x: number; z: number; hp: number; escort: number };
+  boss: { x: number; z: number; hp: number; escort: number; reinforceBudget?: number };
   slamDamage: number;
 }
 
@@ -74,6 +74,9 @@ export interface BossState {
   lockX: number;
   lockZ: number;
   slamDamage: number;
+  elapsed: number;
+  reinforceTimer: number;
+  reinforceBudget: number;
 }
 
 export interface InputCommand {

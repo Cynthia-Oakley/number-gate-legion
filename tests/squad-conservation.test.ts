@@ -108,3 +108,16 @@ describe('红兵预算分配与全局模型容量', () => {
     expect(hpSum / w.config.red.baseHp).toBeCloseTo(3000, 5);
   });
 });
+
+describe('大规模当量运算复杂度护栏', () => {
+  it('一次 +5,000,000 当量门不逐个建对象，毫秒级完成且 E 精确增加 500 万', () => {
+    const w = bareWorld();
+    addBluePower(w, 10);
+    const t0 = performance.now();
+    addBluePower(w, 5_000_000, 0, 0);
+    const elapsed = performance.now() - t0;
+    expect(elapsed).toBeLessThan(50);
+    expect(blueEquivalent(w)).toBe(10 + 5_000_000);
+    expect(w.blueCount).toBeLessThanOrEqual(w.config.limits.blueSlotCap);
+  });
+});

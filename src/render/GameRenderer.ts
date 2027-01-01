@@ -428,6 +428,9 @@ export class GameRenderer {
                 ? FACTION_COLORS.gateRed
                 : FACTION_COLORS.gateBlue;
         const body = new THREE.Mesh(this.gateBoxGeo, new THREE.MeshLambertMaterial({ color: hex }));
+        if (g.kind === 'weapon') {
+          body.scale.x = world.config.gate.weaponHalfWidth / world.config.gate.halfWidth;
+        }
         group.add(body);
         const label = gateLabel(g);
         const tex = this.makeGateTexture(label, g.color);

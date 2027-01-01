@@ -3,7 +3,14 @@ import type { World } from '../world';
 import { spawnRedGroupBudget } from './squad';
 
 function spawnSegmentBoss(world: World, seg: SegmentDef): void {
-  world.spawnBoss(seg.boss.x, seg.boss.z, seg.boss.hp, seg.index, seg.slamDamage);
+  world.spawnBoss(
+    seg.boss.x,
+    seg.boss.z,
+    seg.boss.hp,
+    seg.index,
+    seg.slamDamage,
+    seg.boss.reinforceBudget ?? 0,
+  );
   if (seg.boss.escort > 0) {
     spawnRedGroupBudget(
       world,

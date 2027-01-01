@@ -40,6 +40,7 @@ export interface BalanceConfig {
     halfDepth: number;
     overlapPadX: number;
     overlapPadZ: number;
+    weaponHalfWidth: number;
   };
   red: {
     baseHp: number;
@@ -64,6 +65,11 @@ export interface BalanceConfig {
     recover: number;
     bodyRadius: number;
     slamDamageBase: number;
+    enrageSeconds: number;
+    enrageWindupFactor: number;
+    reinforceInterval: number;
+    reinforceCols: number;
+    reinforceSpacing: number;
   };
   segment: {
     intermissionSeconds: number;
@@ -81,9 +87,15 @@ export const BALANCE: BalanceConfig = {
   tier: { mergeK: 3, maxSafeTier: 30 },
   weapon: { damageMul: 1.25, streamsEveryLevels: 3, maxStreams: 5, streamSpacing: 0.75 },
   squad: { spacingX: 0.65, spacingZ: 0.6, maxWidth: 7.0, followSpeed: 14, jitter: 0.12 },
-  controls: { moveSpeed: 14, autoAdvance: true, autoAdvanceSpeed: 7 },
+  controls: { moveSpeed: 14, autoAdvance: true, autoAdvanceSpeed: 11 },
   collision: { soldierRadius: 0.25 },
-  gate: { halfWidth: 1.2, halfDepth: 0.35, overlapPadX: 0.25, overlapPadZ: 0.35 },
+  gate: {
+    halfWidth: 1.2,
+    halfDepth: 0.35,
+    overlapPadX: 0.25,
+    overlapPadZ: 0.35,
+    weaponHalfWidth: 2.0,
+  },
   red: {
     baseHp: 3,
     speed: 3.2,
@@ -99,14 +111,19 @@ export const BALANCE: BalanceConfig = {
   },
   boss: {
     speed: 5,
-    chaseXSpeed: 6,
+    chaseXSpeed: 8,
     standoffDist: 12,
     slamTriggerDist: 12.5,
-    slamRadius: 5.6,
+    slamRadius: 6.2,
     windup: 1.2,
-    recover: 1.2,
-    bodyRadius: 1.9,
+    recover: 1.6,
+    bodyRadius: 2.2,
     slamDamageBase: 8,
+    enrageSeconds: 20,
+    enrageWindupFactor: 0.55,
+    reinforceInterval: 3.6,
+    reinforceCols: 9,
+    reinforceSpacing: 0.8,
   },
   segment: { intermissionSeconds: 1.0, despawnBehind: 22 },
   limits: { blueSlotCap: 160, redSlotCap: 180 },

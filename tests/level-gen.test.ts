@@ -25,7 +25,7 @@ describe('关卡种子与标准独立开局公式', () => {
 });
 
 describe('自相似难度公式与关卡计划不变量', () => {
-  it('Boss HP 与红兵预算严格按 levelGrowth^(L-1) * segmentGrowth^(s-1) 缩放', () => {
+  it('Boss HP/红预算按公共关卡与段因子缩放，而 +N 门面值只随关卡因子缩放不随段叠加膨胀', () => {
     const b11 = bossHpFor(1, 1, LEVEL_CURVE);
     const r11 = redBudgetFor(1, 1, LEVEL_CURVE);
     const factor = LEVEL_CURVE.levelGrowth ** 4 * LEVEL_CURVE.segmentGrowth ** 2;
@@ -33,7 +33,8 @@ describe('自相似难度公式与关卡计划不变量', () => {
     expect(r11).toBe(Math.round(LEVEL_CURVE.redBudgetBase));
     expect(bossHpFor(5, 3, LEVEL_CURVE)).toBe(Math.round(LEVEL_CURVE.bossHpBase * factor));
     expect(redBudgetFor(5, 3, LEVEL_CURVE)).toBe(Math.round(LEVEL_CURVE.redBudgetBase * factor));
-    expect(gateAddScale(5, 3, LEVEL_CURVE)).toBeCloseTo(factor, 6);
+    expect(gateAddScale(5, 3, LEVEL_CURVE)).toBeCloseTo(LEVEL_CURVE.levelGrowth ** 4, 6);
+    expect(gateAddScale(5, 1, LEVEL_CURVE)).toBe(gateAddScale(5, 4, LEVEL_CURVE));
   });
 
   it('同种子两次生成完全一致；groupId 互斥列不同 X 且不混装备门；石柱避开 Boss 交战区与越界', () => {

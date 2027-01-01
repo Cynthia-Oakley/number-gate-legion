@@ -210,3 +210,102 @@ describe('segments.ts 分段里程推进与关卡胜负', () => {
     expect(w.phase).toBe('defeat');
   });
 });
+
+describe('Boss 狂暴计时（杜绝无限拉锯平局）', () => {
+  it('存活超过 enrageSeconds 后新一次举锤的前摇时间缩短为 windup * enrageWindupFactor', () => {
+    const w = segWorld([], (c) => {
+      c.controls.autoAdvance = false;
+      c.boss.enrageSeconds = 10;
+      c.boss.enrageWindupFactor = 0.5;
+      c.archer.fireInterval = 9999;
+    });
+    w.blueCount = 0;
+    w.spawnBlue(3, 0, 0);
+    const boss = w.spawnBoss(0, 6, 999999, 1, 12);
+    boss.state = 'recover';
+    boss.timer = 0.01;
+    boss.elapsed = 11; // 已超过狂暴阈值
+    w.tick(DT, { dx: 0, dz: 0 }); // recover 结束回 approach
+    w.tick(DT, { dx: 0, dz: 0 }); // approach 立即触发 windup
+    expect(boss.state).toBe('windup');
+    expect(boss.timer).toBeLessThanOrEqual(w.config.boss.windup * 0.5 + 1e-6);
+  });
+
+  it('未达狂暴阈值的 Boss 前摇仍为标准 windup', () => {
+    const w = segWorld([], (c) => {
+      c.controls.autoAdvance = false;
+      c.archer.fireInterval = 9999;
+    });
+    w.blueCount = 0;
+    w.spawnBlue(2, 0, 0);
+    const boss = w.spawnBoss(0, 6, 999999, 1, 12);
+    w.tick(DT, { dx: 0, dz: 0 });
+    expect(boss.state).toBe('windup');
+    expect(boss.timer).toBeGreaterThan(w.config.boss.windup - 0.05);
+  });
+});
+
+describe('Boss 硬直期横向追身', () => {
+  it('recover 状态下 Boss 向 anchorX 横向靠拢，windup 期间横向保持不动', () => {
+    const w = segWorld([], (c) => {
+      c.controls.autoAdvance = false;
+      c.archer.fireInterval = 9999;
+    });
+    w.blueCount = 0;
+    w.anchorX = 5;
+    w.spawnBlue(2, 5, 0);
+    const boss = w.spawnBoss(0, 10, 9999, 1, 12);
+    boss.state = 'recover';
+    boss.timer = 1.0;
+    for (let i = 0; i < 15; i++) w.tick(DT, { dx: 0, dz: 0 });
+    expect(boss.x).toBeGreaterThan(0.5);
+    expect(boss.x).toBeLessThanOrEqual(5);
+
+    boss.state = 'windup';
+    boss.timer = 0.8;
+    boss.lockX = w.anchorX;
+    boss.lockZ = w.anchorZ;
+    const xLocked = boss.x;
+    w.anchorX = -4;
+    for (let i = 0; i < 10; i++) w.tick(DT, { dx: 0, dz: 0 });
+    expect(boss.x).toBeCloseTo(xLocked, 6);
+  });
+});
+
+describe('Boss 战持续红兵增援压力', () => {
+  it('配置了 reinforceBudget 的 Boss 按间隔在前方刷增援且受 redSlotCap 约束，默认 0 不刷', () => {
+    const w = segWorld([], (c) => {
+      c.controls.autoAdvance = false;
+      c.archer.fireInterval = 9999;
+      c.boss.reinforceInterval = 2.0;
+    });
+    w.blueCount = 0;
+    w.spawnBlue(20, 0, 0);
+    w.bmelee.fill(999);
+    w.config.red.damageBase = 0;
+    const boss = w.spawnBoss(0, 10, 999999, 1, 12);
+    boss.state = 'recover';
+    boss.timer = 100;
+    boss.reinforceBudget = 20;
+    boss.reinforceTimer = 0.05;
+    const beforeRed = w.redCount;
+    for (let t = 0; t < 6; t++) {
+      w.bmelee.fill(999);
+      w.tick(DT, { dx: 0, dz: 0 });
+    }
+    expect(w.redCount).toBeGreaterThan(beforeRed);
+    expect(w.redCount).toBeLessThanOrEqual(w.config.limits.redSlotCap);
+    expect(boss.reinforceTimer).toBeGreaterThan(1.85);
+    expect(boss.reinforceTimer).toBeLessThanOrEqual(2.0);
+
+    const w0 = segWorld([], (c) => {
+      c.controls.autoAdvance = false;
+      c.archer.fireInterval = 9999;
+      c.boss.reinforceInterval = 1.0;
+    });
+    const b0 = w0.spawnBoss(0, 10, 9999, 1, 12);
+    b0.reinforceTimer = 0.01;
+    w0.tick(DT, { dx: 0, dz: 0 });
+    expect(w0.redCount).toBe(0);
+  });
+});

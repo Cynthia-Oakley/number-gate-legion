@@ -17,13 +17,13 @@ export function gateLabel(g: { kind?: GateKind; op: GateOp; value: number }): st
 }
 
 export function updateGates(world: World): void {
-  const { halfWidth, halfDepth, overlapPadX, overlapPadZ } = world.config.gate;
-  const rx = halfWidth + overlapPadX;
+  const { halfWidth, halfDepth, overlapPadX, overlapPadZ, weaponHalfWidth } = world.config.gate;
   const rz = halfDepth + overlapPadZ;
 
   for (let gi = 0; gi < world.gates.length; gi++) {
     const g = world.gates[gi];
     if (!g.alive) continue;
+    const rx = (g.kind === 'weapon' ? weaponHalfWidth : halfWidth) + overlapPadX;
     let touched = false;
     for (let i = 0; i < world.blueCount; i++) {
       if (Math.abs(world.bx[i] - g.x) <= rx && Math.abs(world.bz[i] - g.z) <= rz) {

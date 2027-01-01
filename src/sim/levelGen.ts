@@ -17,8 +17,8 @@ function growthFactor(level: number, segment: number, curve: LevelCurveConfig): 
   );
 }
 
-export function gateAddScale(level: number, segment: number, curve: LevelCurveConfig): number {
-  return growthFactor(level, segment, curve);
+export function gateAddScale(level: number, _segment: number, curve: LevelCurveConfig): number {
+  return curve.levelGrowth ** (Math.max(1, level) - 1);
 }
 
 export function initialBluePower(level: number, curve: LevelCurveConfig): number {
@@ -41,6 +41,14 @@ export function bossHpFor(level: number, segment: number, curve: LevelCurveConfi
 
 export function redBudgetFor(level: number, segment: number, curve: LevelCurveConfig): number {
   return Math.max(1, Math.round(curve.redBudgetBase * growthFactor(level, segment, curve)));
+}
+
+export function reinforceBudgetFor(
+  level: number,
+  segment: number,
+  curve: LevelCurveConfig,
+): number {
+  return Math.max(1, Math.round(curve.reinforceBudgetBase * growthFactor(level, segment, curve)));
 }
 
 export function slamDamageFor(level: number, segment: number, curve: LevelCurveConfig): number {
@@ -92,7 +100,7 @@ export function generateLevelConfig(
     // 左路（世界 +X）微门链：不设 groupId 可连续扫吃，链前低血小石柱
     const chainX = Math.min(Math.max(curve.microChainOffsetX, -7.5), 7.5);
     for (let i = 0; i < curve.microGatesPerChain; i++) {
-      const gz = zStart + 18 + i * curve.microGateSpacing;
+      const gz = zStart + 16 + i * curve.microGateSpacing;
       if (gz >= bossTriggerZ - 4) break;
       gates.push({
         id: gateId++,
@@ -104,29 +112,30 @@ export function generateLevelConfig(
         color: 'blue',
       });
     }
+    const pillarLevelMul = curve.levelGrowth ** (lvl - 1);
     pillars.push({
       id: pillarId++,
       x: chainX,
-      z: zStart + 12,
+      z: zStart + 10,
       width: 3.4,
       depth: 1.2,
-      hp: curve.pillarLowHp,
+      hp: Math.max(1, Math.round(curve.pillarLowHp * pillarLevelMul)),
     });
 
-    // 右路（世界 -X）高血 799 型石柱与高回报门（可绕行或磨掉）
+    // 右路（世界 -X）高血 799 型石柱与高回报门（第 1 关严格为 3 / 799，高关卡按公共因子缩放）
     const rightX = Math.min(Math.max(columns[columns.length - 1] ?? -5.8, -7.5), 7.5);
     pillars.push({
       id: pillarId++,
       x: rightX,
-      z: zStart + 12,
+      z: zStart + 10,
       width: 4.4,
       depth: 1.2,
-      hp: curve.pillarHighHp,
+      hp: Math.max(1, Math.round(curve.pillarHighHp * pillarLevelMul)),
     });
     gates.push({
       id: gateId++,
       x: rightX,
-      z: zStart + 26,
+      z: zStart + 22,
       kind: 'unit',
       op: 'mul',
       value: curve.gateMulPool[0] ?? 2,
@@ -172,9 +181,9 @@ export function generateLevelConfig(
 
     // 装备武器门：独立无 groupId，穿插在排与排之间供横向走位拾取
     const weaponSlots = [
-      { x: 2.4, zOff: curve.choiceRowStartOffset - 7 },
-      { x: -2.4, zOff: curve.choiceRowStartOffset + curve.choiceRowSpacing + 6 },
-      { x: 0, zOff: curve.choiceRowStartOffset + curve.choiceRowSpacing * 2 + 6 },
+      { x: 2.4, zOff: curve.choiceRowStartOffset - 5 },
+      { x: -2.4, zOff: curve.choiceRowStartOffset + 5 },
+      { x: 0, zOff: curve.choiceRowStartOffset + curve.choiceRowSpacing * 2 - 5 },
     ];
     for (let w = 0; w < Math.min(curve.weaponGatesPerSegment, weaponSlots.length); w++) {
       const gz = zStart + weaponSlots[w].zOff;
@@ -199,9 +208,9 @@ export function generateLevelConfig(
     const mobTotal = totalRedBudget - escortBudget;
     const parts = splitIntegerBudget(mobTotal, curve.mobGroupWeights);
     const groupPositions = [
-      { cx: -2.6, cz: zStart + 42 },
-      { cx: 2.6, cz: zStart + 99 },
-      { cx: 0, cz: zStart + 36 },
+      { cx: -2.6, cz: zStart + 32 },
+      { cx: 2.6, cz: zStart + 73 },
+      { cx: 0, cz: zStart + 34 },
     ];
     for (let m = 0; m < parts.length; m++) {
       if (parts[m] <= 0) continue;
@@ -231,6 +240,7 @@ export function generateLevelConfig(
         z: bossTriggerZ + curve.bossStandoffSpawnDist,
         hp: bossHpFor(lvl, s, curve),
         escort: escortBudget,
+        reinforceBudget: reinforceBudgetFor(lvl, s, curve),
       },
       slamDamage: slamDamageFor(lvl, s, curve),
     });

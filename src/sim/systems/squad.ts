@@ -197,20 +197,32 @@ export function addBluePower(
   if (n <= 0) return 0;
   const cfg = world.config;
   const K = Math.max(2, Math.floor(cfg.tier.mergeK));
+  const cap = cfg.limits.blueSlotCap;
   const buckets = collectBlue(world);
-  const l1 = bucketOf(buckets, 1);
+  const existingCount = countBuckets(buckets);
   const spreadCols = 12;
-  for (let k = 0; k < n; k++) {
-    l1.push({
-      tier: 1,
+  let idx = 0;
+
+  const pushOne = (tier: number) => {
+    bucketOf(buckets, tier).push({
+      tier,
       hpRatio: 1,
-      x: originX + ((k % spreadCols) - (spreadCols - 1) / 2) * 0.18 + (world.rng() - 0.5) * 0.08,
-      z: originZ + ((Math.floor(k / spreadCols) % 6) - 2.5) * 0.18 + (world.rng() - 0.5) * 0.08,
+      x: originX + ((idx % spreadCols) - (spreadCols - 1) / 2) * 0.18 + (world.rng() - 0.5) * 0.08,
+      z: originZ + ((Math.floor(idx / spreadCols) % 6) - 2.5) * 0.18 + (world.rng() - 0.5) * 0.08,
       cool: world.rng() * cfg.archer.fireInterval,
       melee: 0,
     });
+    idx++;
+  };
+
+  if (existingCount + n <= cap) {
+    for (let k = 0; k < n; k++) pushOne(1);
+  } else {
+    for (const part of distributeBudgetCanonical(n, K)) {
+      for (let k = 0; k < part.count; k++) pushOne(part.tier);
+    }
   }
-  reduceBlue(buckets, countBuckets(buckets), cfg.limits.blueSlotCap, K);
+  reduceBlue(buckets, countBuckets(buckets), cap, K);
   writeBlue(world, buckets);
   return n;
 }

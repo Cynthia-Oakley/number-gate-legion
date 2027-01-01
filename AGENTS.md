@@ -27,7 +27,7 @@
 
 ## 3. 目录速查
 
-- `src/config/`：所有数值与关卡编排的唯一真相源（`balance.ts`、`levels.ts`）。**禁止在系统代码里写死魔法数值**（平衡相关的伤害、半径、速度、冷却、血量一律读配置）。
+- `src/config/`：所有数值与关卡曲线的唯一真相源（`balance.ts` 战斗与上限参数、`levels.ts` 的 `LEVEL_CURVE` 关卡增长与门池配置；具体关卡由 `src/sim/levelGen.ts` 按曲线生成）。**禁止在系统代码里写死魔法数值**（平衡相关的伤害、半径、速度、冷却、血量一律读配置）。
 - `src/sim/`：纯 TypeScript 确定性模拟层。**严禁 `import 'three'`、严禁访问 `window`/`document`/`localStorage`**，随机数只能用 `src/sim/rng.ts` 中可注入种子的 PRNG（严禁裸调 `Math.random()`）。
 - `src/render/`：Three.js 场景与 `InstancedMesh` 渲染、粒子/尸体等纯视觉池（视觉对象不得反向决定逻辑命中结果）。
 - `src/ui/`：DOM 界面与 HUD；`src/audio/`：Web Audio 合成音效；`src/input.ts`：输入归一化。

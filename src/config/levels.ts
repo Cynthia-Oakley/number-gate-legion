@@ -13,6 +13,7 @@ export interface LevelCurveConfig {
   initialWeaponPerLevel: number;
   bossHpBase: number;
   redBudgetBase: number;
+  reinforceBudgetBase: number;
   slamDamageBase: number;
   bossEscortShare: number;
   mobGroupWeights: number[];
@@ -36,31 +37,32 @@ export interface LevelCurveConfig {
 
 export const LEVEL_CURVE: LevelCurveConfig = {
   segmentsPerLevel: 4,
-  segmentLength: 130,
-  bossEngageOffset: 26,
+  segmentLength: 96,
+  bossEngageOffset: 18,
   engageClearMargin: 8,
-  levelGrowth: 1.75,
-  segmentGrowth: 1.32,
+  levelGrowth: 1.6,
+  segmentGrowth: 1.65,
   initialEBase: 8,
   initialWeaponBase: 0,
   initialWeaponPerLevel: 0,
-  bossHpBase: 800,
-  redBudgetBase: 36,
-  slamDamageBase: 8,
+  bossHpBase: 450,
+  redBudgetBase: 32,
+  reinforceBudgetBase: 28,
+  slamDamageBase: 12,
   bossEscortShare: 0.35,
   mobGroupWeights: [0.6, 0.4],
   columnsX: [5.8, 0, -5.8],
   choiceRowsPerSegment: 3,
-  choiceRowStartOffset: 58,
-  choiceRowSpacing: 16,
-  gateAddPool: [1, 3, 5, 10, 20],
+  choiceRowStartOffset: 46,
+  choiceRowSpacing: 12,
+  gateAddPool: [1, 2, 5, 10],
   gateMulPool: [2, 3],
-  mulChance: 0.35,
+  mulChance: 0.25,
   weaponGatesPerSegment: 2,
   weaponGateValue: 1,
   microChainOffsetX: 6.4,
-  microGatesPerChain: 10,
-  microGateSpacing: 3.2,
+  microGatesPerChain: 8,
+  microGateSpacing: 3.0,
   microGateValue: 1,
   pillarLowHp: 3,
   pillarHighHp: 799,

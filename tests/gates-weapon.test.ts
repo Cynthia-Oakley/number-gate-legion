@@ -135,3 +135,20 @@ describe('装备武器门与多重平行箭乘区', () => {
     expect(Math.abs((w.ax[0] + w.ax[1]) / 2)).toBeLessThan(0.01);
   });
 });
+
+describe('装备门宽拾取判定', () => {
+  it('偏离 1.8 单位（超出单位门半宽但在装备门半宽内）可捡到武器门而不误触加法门', () => {
+    const w = gateWorld();
+    w.spawnBlue(1, 1.8, 0);
+    w.bx[0] = 1.8;
+    w.bz[0] = 0;
+    const wGate = w.addGate({ x: 0, z: 0, kind: 'weapon', op: 'add', value: 1, color: 'blue' });
+    const uGate = w.addGate({ x: 0, z: 0, kind: 'unit', op: 'add', value: 50, color: 'blue' });
+    const before = w.blueEquivalent;
+    updateGates(w);
+    expect(wGate.alive).toBe(false);
+    expect(w.weaponLevel).toBe(1);
+    expect(uGate.alive).toBe(true);
+    expect(w.blueEquivalent).toBe(before);
+  });
+});
