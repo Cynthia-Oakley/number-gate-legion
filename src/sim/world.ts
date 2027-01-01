@@ -1,9 +1,11 @@
 import { BALANCE, type BalanceConfig } from '../config/balance';
 import { LEVEL_1, type LevelConfig } from '../config/levels';
 import { createRng } from './rng';
+import { updateBosses } from './systems/boss';
 import { updateCombat } from './systems/combat';
 import { updateGates } from './systems/gates';
 import { updateMovement } from './systems/movement';
+import { updateWaves } from './systems/waves';
 import type {
   BossState,
   GateColor,
@@ -316,8 +318,10 @@ export class World {
     updateMovement(dt, input, this);
     updateGates(this);
     updateCombat(dt, this);
+    if (this.blueCount > 0) updateBosses(dt, this);
+    if (this.blueCount > 0) updateWaves(dt, this);
 
-    if (this.blueCount <= 0) {
+    if (this.blueCount <= 0 && this.phase === 'playing') {
       this.blueCount = 0;
       this.phase = 'defeat';
       this.events.push({ type: 'gameOver', victory: false });
