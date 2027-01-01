@@ -1,10 +1,12 @@
 import { SoundSystem } from './audio/sound';
 import { InputController, shouldHandleRestartKey } from './input';
 import { GameRenderer } from './render/GameRenderer';
+import { levelSeed } from './sim/levelGen';
 import type { SimEvent } from './sim/types';
 import { World } from './sim/world';
 import { Hud } from './ui/hud';
 import { WorldLabels } from './ui/labels';
+import { loadMaxCleared, nextMaxCleared, saveMaxCleared } from './ui/progress';
 import './ui/styles.css';
 
 type GameMode = 'menu' | 'playing' | 'paused' | 'over';
@@ -28,6 +30,7 @@ export class Game {
   private fps = 60;
   private runDuration = 0;
   private currentLevel = 1;
+  private maxClearedLevel = 0;
 
   constructor(container: HTMLElement, seed = 12345) {
     this.container = container;
@@ -37,15 +40,15 @@ export class Game {
 
     this.renderer = new GameRenderer(this.stage);
     this.labels = new WorldLabels(this.stage);
-    this.world = new World(undefined, seed);
+    this.world = new World({ level: 1, seed: levelSeed(1) });
     this.input = new InputController(this.stage);
+    void seed;
+    this.maxClearedLevel = loadMaxCleared(this.safeStorage());
 
     this.hud = new Hud(this.stage, {
       onStart: () => {
         this.sound.unlock();
-        if (this.mode === 'menu') {
-          this.mode = 'playing';
-        }
+        this.startLevel(this.currentLevel);
       },
       onRestart: () => {
         this.sound.unlock();
@@ -53,6 +56,9 @@ export class Game {
       },
       onResume: () => this.resume(),
       onPause: () => this.pause(),
+      onSelectDelta: (delta) => this.selectMenuDelta(delta),
+      onNextLevel: () => this.nextLevel(),
+      onBackToMenu: () => this.backToMenu(),
       onToggleMute: () => {
         this.sound.unlock();
         this.sound.muted = !this.sound.muted;
@@ -62,6 +68,14 @@ export class Game {
 
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('pointerdown', this.onFirstPointer, { once: true });
+  }
+
+  private safeStorage(): Storage | null {
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
   }
 
   private onFirstPointer = (): void => {
@@ -91,6 +105,14 @@ export class Game {
     return this.mode;
   }
 
+  getCurrentLevel(): number {
+    return this.currentLevel;
+  }
+
+  getMaxClearedLevel(): number {
+    return this.maxClearedLevel;
+  }
+
   startBattle(): void {
     this.sound.unlock();
     this.mode = 'playing';
@@ -109,14 +131,42 @@ export class Game {
   }
 
   restart(): void {
-    this.startLevel(this.currentLevel, this.world.seed);
+    this.startLevel(this.currentLevel);
+  }
+
+  nextLevel(): void {
+    this.startLevel(this.currentLevel + 1);
+  }
+
+  selectMenuDelta(delta: number): void {
+    if (this.mode !== 'menu') return;
+    this.currentLevel = Math.max(1, this.currentLevel + Math.trunc(delta));
+    this.resetPreviewWorld();
+  }
+
+  backToMenu(): void {
+    this.mode = 'menu';
+    this.resetPreviewWorld();
+  }
+
+  private resetPreviewWorld(): void {
+    this.world = new World({ level: this.currentLevel, seed: levelSeed(this.currentLevel) });
+    this.renderer.resetVisuals();
+    this.labels.clear();
+    this.input.clear();
+    this.accumulator = 0;
+    this.runDuration = 0;
+    this.lastNow = performance.now();
   }
 
   startLevel(level: number, seed?: number): void {
     const active = document.activeElement as HTMLElement | null;
     if (active && this.stage.contains(active)) active.blur();
     this.currentLevel = Math.max(1, Math.floor(level));
-    this.world = new World(undefined, seed ?? this.world.seed);
+    this.world = new World({
+      level: this.currentLevel,
+      seed: seed ?? levelSeed(this.currentLevel),
+    });
     this.renderer.resetVisuals();
     this.labels.clear();
     this.input.clear();
@@ -147,6 +197,10 @@ export class Game {
       if (this.world.phase !== 'playing') {
         this.mode = 'over';
         this.input.clear();
+        if (this.world.phase === 'victory') {
+          this.maxClearedLevel = nextMaxCleared(this.maxClearedLevel, this.currentLevel);
+          saveMaxCleared(this.safeStorage(), this.maxClearedLevel);
+        }
       }
       this.renderer.render(this.world, frameDt, frameEvents);
     } else {
@@ -154,7 +208,7 @@ export class Game {
     }
 
     this.labels.update(this.world, (x, y, z) => this.renderer.projectToScreen(x, y, z));
-    this.hud.update(this.world, this.mode, this.fps, this.runDuration);
+    this.hud.update(this.world, this.mode, this.fps, this.runDuration, this.maxClearedLevel);
     this.rafId = requestAnimationFrame(this.loop);
   };
 

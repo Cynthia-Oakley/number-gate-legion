@@ -7,6 +7,9 @@ export interface HudCallbacks {
   onRestart: () => void;
   onResume: () => void;
   onPause: () => void;
+  onSelectDelta: (delta: number) => void;
+  onNextLevel: () => void;
+  onBackToMenu: () => void;
   onToggleMute: () => void;
 }
 
@@ -29,6 +32,11 @@ export class Hud {
   private readonly endOverlay: HTMLDivElement;
   private readonly endRibbon: HTMLElement;
   private readonly endStats: HTMLElement;
+  private readonly menuLevelLabel: HTMLElement;
+  private readonly menuMaxCleared: HTMLElement;
+  private readonly endLevelLine: HTMLElement;
+  private readonly endHint: HTMLElement;
+  private readonly endNextBtn: HTMLButtonElement;
   private readonly pauseBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
   private lastMuted = false;
@@ -134,8 +142,31 @@ export class Hud {
         <div><span class="ng-tip-chip" style="background:#8a8478">直线箭雨</span>箭只向正前方直射，站在 <b>3 / 799</b> 石柱或 Boss 正后方对齐输出</div>
         <div><span class="ng-tip-chip" style="background:#d92d20">躲开红圈</span>大锤 Boss 蓄力 ${BALANCE.boss.windup} 秒，纯左右横移跑出红圈</div>
       </div>
-      <div style="font-size:13px;color:#6b707b;margin-bottom:20px">左右拖动或 A/D、←/→ 横移（自动前进） · R 重开 · Esc 暂停</div>
+      <div style="font-size:13px;color:#6b707b;margin-bottom:12px">左右拖动或 A/D、←/→ 横移（自动前进） · R 重开 · Esc 暂停</div>
+      <div id="ng-level-tip" style="font-size:12px;color:#1685f5;margin-bottom:10px">青色武器门升级多重箭 · 超编自动合成升阶</div>
     `;
+    const selector = document.createElement('div');
+    selector.className = 'ng-level-selector';
+    const prevBtn = document.createElement('button');
+    prevBtn.className = 'ng-btn-small ng-level-btn';
+    prevBtn.textContent = '−';
+    prevBtn.setAttribute('aria-label', '上一关');
+    prevBtn.addEventListener('click', () => this.callbacks.onSelectDelta(-1));
+    const nextSelBtn = document.createElement('button');
+    nextSelBtn.className = 'ng-btn-small ng-level-btn';
+    nextSelBtn.textContent = '+';
+    nextSelBtn.setAttribute('aria-label', '下一关选择');
+    nextSelBtn.addEventListener('click', () => this.callbacks.onSelectDelta(1));
+    const lvWrap = document.createElement('div');
+    lvWrap.className = 'ng-level-text-wrap';
+    this.menuLevelLabel = document.createElement('div');
+    this.menuLevelLabel.className = 'ng-menu-level-label';
+    this.menuMaxCleared = document.createElement('div');
+    this.menuMaxCleared.className = 'ng-label';
+    lvWrap.append(this.menuLevelLabel, this.menuMaxCleared);
+    selector.append(prevBtn, lvWrap, nextSelBtn);
+    menuCard.appendChild(selector);
+
     const startBtn = document.createElement('button');
     startBtn.className = 'ng-btn-primary';
     startBtn.textContent = '开始战斗';
@@ -181,10 +212,32 @@ export class Hud {
       '<svg viewBox="0 0 100 100"><path d="M 24 34 A 30 30 0 1 1 20 56"/><path d="M 14 20 L 25 35 L 39 24"/></svg>';
     hexBtn.addEventListener('click', () => this.callbacks.onRestart());
 
-    const hint = document.createElement('div');
-    hint.className = 'ng-hint';
-    hint.textContent = '点击重开  或  按 R';
-    this.endOverlay.append(this.endRibbon, this.endStats, hexBtn, hint);
+    this.endLevelLine = document.createElement('div');
+    this.endLevelLine.className = 'ng-end-level-line';
+
+    this.endNextBtn = document.createElement('button');
+    this.endNextBtn.className = 'ng-btn-primary';
+    this.endNextBtn.textContent = '下一关';
+    this.endNextBtn.addEventListener('click', () => this.callbacks.onNextLevel());
+
+    this.endHint = document.createElement('div');
+    this.endHint.className = 'ng-hint';
+    this.endHint.textContent = '点击重开  或  按 R';
+
+    const menuBtn = document.createElement('button');
+    menuBtn.className = 'ng-btn-small ng-end-menu-btn';
+    menuBtn.textContent = '返回菜单';
+    menuBtn.addEventListener('click', () => this.callbacks.onBackToMenu());
+
+    this.endOverlay.append(
+      this.endRibbon,
+      this.endLevelLine,
+      this.endStats,
+      this.endNextBtn,
+      hexBtn,
+      this.endHint,
+      menuBtn,
+    );
     this.root.appendChild(this.endOverlay);
   }
 
@@ -200,15 +253,19 @@ export class Hud {
     mode: 'menu' | 'playing' | 'paused' | 'over',
     fps: number,
     runDuration: number,
+    maxClearedLevel = 0,
   ): void {
     this.menuOverlay.style.display = mode === 'menu' ? 'flex' : 'none';
+    this.menuLevelLabel.textContent = `第 ${world.levelNumber} 关`;
+    this.menuMaxCleared.textContent =
+      maxClearedLevel > 0 ? `最高通关：第 ${maxClearedLevel} 关` : '自由选关 · 挑战任意关卡';
     this.pauseOverlay.style.display = mode === 'paused' ? 'flex' : 'none';
     this.endOverlay.style.display = mode === 'over' ? 'flex' : 'none';
     this.pauseBtn.style.display = mode === 'menu' ? 'none' : '';
     this.pauseBtn.textContent = mode === 'paused' ? '继续' : '暂停';
 
     this.countEl.textContent = formatPower(world.blueEquivalent);
-    const waveText = `第 ${world.currentSegment}/${world.level.segments.length} 段`;
+    const waveText = `第 ${world.levelNumber} 关 · 段 ${world.currentSegment}/${world.level.segments.length}`;
     this.waveEl.textContent =
       world.segmentPhase === 'intermission' ? `${waveText} · 整备中` : waveText;
     this.peakEl.textContent = `模型 ${world.blueCount}/${world.config.limits.blueSlotCap} · 武器 Lv.${world.weaponLevel}`;
@@ -221,9 +278,9 @@ export class Hud {
     this.bossEl.textContent = b0 ? `${stateMap[b0.state]} / ${Math.ceil(bossHp)}` : '已清空';
 
     if (this.detailsOpen) {
-      this.detailEls.gateGain.textContent = `+${world.stats.gateGain}`;
-      this.detailEls.meleeLost.textContent = `-${world.stats.meleeLost}`;
-      this.detailEls.slamLost.textContent = `-${world.stats.slamLost}`;
+      this.detailEls.gateGain.textContent = `+${formatPower(world.stats.gateGain)}`;
+      this.detailEls.meleeLost.textContent = `-${formatPower(world.stats.powerLostMelee)}`;
+      this.detailEls.slamLost.textContent = `-${formatPower(world.stats.powerLostSlam)}`;
       this.detailEls.redKilled.textContent = String(world.stats.redKilled);
       this.detailEls.fps.textContent = fps.toFixed(0);
     }
@@ -233,12 +290,19 @@ export class Hud {
       this.endOverlay.className = win ? 'ng-overlay victory' : 'ng-overlay defeat';
       this.endRibbon.className = win ? 'ng-ink-ribbon ng-ribbon-gold' : 'ng-ink-ribbon';
       this.endRibbon.textContent = win ? '大破敌军' : '失败';
+      this.endLevelLine.textContent = win
+        ? `第 ${world.levelNumber} 关 通关 · 剩余武器 Lv.${world.weaponLevel}`
+        : `第 ${world.levelNumber} 关 · 止步于第 ${world.currentSegment} 段`;
+      this.endNextBtn.style.display = win ? 'block' : 'none';
+      this.endHint.textContent = win
+        ? '点「下一关」继续，或点六边形重玩本关'
+        : '点击重开  或  按 R';
       this.endStats.style.display = win ? 'grid' : 'none';
       if (win) {
         this.endStats.innerHTML = `
           <div class="ng-win-stat-box"><div class="ng-label">通关用时</div><b>${runDuration.toFixed(1)}s</b></div>
-          <div class="ng-win-stat-box"><div class="ng-label">最高兵力</div><b>${world.stats.peakBlue}</b></div>
-          <div class="ng-win-stat-box"><div class="ng-label">剩余兵力</div><b>${world.blueCount}</b></div>
+          <div class="ng-win-stat-box"><div class="ng-label">最高当量</div><b>${formatPower(world.stats.peakEquivalent)}</b></div>
+          <div class="ng-win-stat-box"><div class="ng-label">剩余当量</div><b>${formatPower(world.blueEquivalent)}</b></div>
         `;
       }
     }
