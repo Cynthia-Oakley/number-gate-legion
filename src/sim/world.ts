@@ -5,6 +5,7 @@ import { createRng } from './rng';
 import { updateBosses } from './systems/boss';
 import { updateCombat, weaponStreamCount } from './systems/combat';
 import { updateGates } from './systems/gates';
+import { updateHazards } from './systems/hazards';
 import { updateMovement } from './systems/movement';
 import { updateSegments } from './systems/segments';
 import {
@@ -510,6 +511,7 @@ export class World {
     updateGates(this);
     updateCombat(dt, this);
     if (this.blueCount > 0) updateBosses(dt, this);
+    updateHazards(dt, this);
     updateSegments(dt, this);
 
     this.flushTickDamage();
