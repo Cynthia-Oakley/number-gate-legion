@@ -64,8 +64,8 @@ export interface BalanceConfig {
 export const BALANCE: BalanceConfig = {
   archer: { hp: 1, damage: 1, fireInterval: 0.5, range: 38, coneHalfAngleDeg: 14, hitRadius: 0.3 },
   arrow: { speed: 45, maxActive: 4000 },
-  squad: { spacingX: 0.65, spacingZ: 0.6, maxWidth: 9, followSpeed: 14, jitter: 0.15 },
-  controls: { moveSpeed: 11, autoAdvance: false, autoAdvanceSpeed: 3.0 },
+  squad: { spacingX: 0.65, spacingZ: 0.6, maxWidth: 9, followSpeed: 11, jitter: 0.15 },
+  controls: { moveSpeed: 12, autoAdvance: false, autoAdvanceSpeed: 3.0 },
   collision: { anchorRadius: 1.0, soldierRadius: 0.25 },
   gate: { halfWidth: 1.2, halfDepth: 0.35, overlapPadX: 0.2, overlapPadZ: 0.35 },
   red: {
@@ -79,11 +79,11 @@ export const BALANCE: BalanceConfig = {
     guardLeash: 5.5,
   },
   boss: {
-    speed: 1.5,
+    speed: 4.4,
     slamTriggerDist: 5.0,
-    slamRadius: 4.0,
-    windup: 0.9,
-    recover: 1.4,
+    slamRadius: 6.6,
+    windup: 1.15,
+    recover: 1.2,
     bodyRadius: 1.5,
   },
   wave: { clearThreshold: 10, intermission: 1.5 },

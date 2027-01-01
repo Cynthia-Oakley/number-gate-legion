@@ -101,3 +101,31 @@ describe('坐标朝向约定（屏幕左 = 世界 +X）', () => {
     expect(plus99?.x).toBeLessThan(0);
   });
 });
+
+describe('数字石柱封路完整性（防绕缝偷吃后方金门）', () => {
+  it('799 石柱未破时，无论从正面还是贴桥边挤缝都无法吃到右路 +99 金门', () => {
+    for (const tryX of [-4.5, -7.2, -1.0]) {
+      const world = new World(
+        LEVEL_1,
+        77,
+        makeTestConfig((c) => {
+          c.archer.fireInterval = 9999; // 关闭射击保证 799 绝不被射碎
+          c.red.speed = 0; // 隔离红兵攻击，纯测几何封路
+          c.red.meleeRange = 0;
+        }),
+      );
+      world.anchorX = tryX;
+      world.anchorZ = 4;
+      for (let i = 0; i < 400; i++) {
+        const targetX = -4.5;
+        const targetZ = 17;
+        world.tick(DT, {
+          dx: Math.max(-3, Math.min(3, (targetX - world.anchorX) * 0.3)),
+          dz: Math.max(-3, Math.min(3, (targetZ - world.anchorZ) * 0.3)),
+        });
+      }
+      const plus99 = world.gates.find((g) => g.value === 99);
+      expect(plus99?.alive).toBe(true);
+    }
+  });
+});

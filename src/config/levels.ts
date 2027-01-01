@@ -16,13 +16,13 @@ const pushGate = (
 };
 
 // 屏幕左侧蓝门长街：两列 20 排 +1（共 40 个），后接 4 排 +5（共 8 个）
-for (let r = 0; r < 20; r++) {
+for (let r = 0; r < 16; r++) {
   pushGate(5.8, 16 + r * 3.3, 'add', 1, 'blue');
   pushGate(3.3, 16 + r * 3.3, 'add', 1, 'blue');
 }
-for (let r = 0; r < 4; r++) {
-  pushGate(5.8, 84 + r * 3.4, 'add', 5, 'blue');
-  pushGate(3.3, 84 + r * 3.4, 'add', 5, 'blue');
+for (let r = 0; r < 2; r++) {
+  pushGate(5.8, 72 + r * 3.4, 'add', 5, 'blue');
+  pushGate(3.3, 72 + r * 3.4, 'add', 5, 'blue');
 }
 
 // 屏幕右侧 799 墙后超级大奖：1 块 +99 金门 + 2 块 +10
@@ -46,35 +46,23 @@ export const LEVEL_1: LevelConfig = {
     { id: 3, cx: 2.6, cz: 60, count: 20, cols: 5, spacing: 0.7, activationRange: 7.5 },
     { id: 4, cx: 2.6, cz: 78, count: 20, cols: 5, spacing: 0.7, activationRange: 7.5 },
   ],
-  firstBoss: { x: 0, z: 62, hp: 403, escort: 35 },
+  firstBoss: { x: 0, z: 62, hp: 1150, escort: 40 },
   maxWaves: 3,
-  bossHpBase: 403,
-  bossHpGrowth: 1.25,
-  waveEscort: [35, 50, 65],
+  bossHpBase: 1150,
+  bossHpGrowth: 1.43,
+  waveEscort: [40, 64, 90],
   waveSupplyOffsets: [
     [
-      { dx: -5, dz: 12, op: 'add', value: 5 },
-      { dx: 5, dz: 12, op: 'add', value: 5 },
-      { dx: -5, dz: 18, op: 'add', value: 5 },
-      { dx: 5, dz: 18, op: 'add', value: 5 },
-      { dx: -3, dz: 23, op: 'add', value: 5 },
-      { dx: 3, dz: 23, op: 'add', value: 5 },
+      { dx: -4.8, dz: 12, op: 'add', value: 5 },
+      { dx: 4.8, dz: 12, op: 'add', value: 5 },
     ],
     [
-      { dx: -5.5, dz: 10, op: 'add', value: 5 },
-      { dx: 5.5, dz: 10, op: 'add', value: 5 },
-      { dx: -5.5, dz: 16, op: 'add', value: 5 },
-      { dx: 5.5, dz: 16, op: 'add', value: 5 },
-      { dx: -2.5, dz: 20, op: 'add', value: 10 },
-      { dx: 2.5, dz: 20, op: 'add', value: 10 },
+      { dx: -5.2, dz: 12, op: 'add', value: 5 },
+      { dx: 5.2, dz: 12, op: 'add', value: 5 },
     ],
     [
-      { dx: -5.5, dz: 10, op: 'add', value: 5 },
-      { dx: 5.5, dz: 10, op: 'add', value: 5 },
-      { dx: -5.5, dz: 16, op: 'add', value: 10 },
-      { dx: 5.5, dz: 16, op: 'add', value: 10 },
-      { dx: -2.5, dz: 21, op: 'add', value: 10 },
-      { dx: 2.5, dz: 21, op: 'add', value: 10 },
+      { dx: -4.8, dz: 12, op: 'add', value: 5 },
+      { dx: 4.8, dz: 12, op: 'add', value: 5 },
     ],
   ],
 };

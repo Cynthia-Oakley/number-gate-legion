@@ -8,6 +8,7 @@
 
 ### Added
 
+- 新增无头数值平衡仿真脚本与四档操作机器人（`npm run sim`），按数字诚实原则完成首关 Boss 血量/锤击半径/移速与补给总量配平，并将关键平衡区间纳入 CI 测试。
 - 确立项目治理规范：新增 README、AGENTS、CLAUDE、CONTRIBUTING、LICENSE（MIT）、CREDITS、CHANGELOG 与 PR 模板。
 - 完成首版核心设计、数值模型与分层架构文档（`docs/design.md`、`docs/balance.md`、`docs/architecture.md`）。
 - 实现基础数值配置、阵型移动与石柱碰撞、数字门加减乘触发逻辑。

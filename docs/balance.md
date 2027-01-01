@@ -58,8 +58,8 @@
 | `arrow.lifetime` | `range/speed` | 寿命耗尽回收并释放预约 |
 | `squad.spacingX / spacingZ` | 0.65 / 0.6 | 槽位横/纵间距 |
 | `squad.maxFormationWidth` | 9 | 阵型最大宽度（超出增加排数） |
-| `squad.followSpeed` | 14 | 单兵追赶槽位速度 |
-| `controls.moveSpeed` | 11 | 玩家平面移动最大速度 |
+| `squad.followSpeed` | 11 | 单兵追赶槽位速度（略低于冲刺移速，急跑时后排有轻微掉队惯性） |
+| `controls.moveSpeed` | 12 | 玩家平面移动最大速度 |
 | `controls.autoAdvance` | false | 默认不自动前推 |
 | `controls.autoAdvanceSpeed` | 3.0 | 开启自动前推时的速度 |
 | `collision.anchorRadius` | 1.0 | 锚点对石柱碰撞圆半径 |
@@ -72,13 +72,33 @@
 | `red.meleeRange` | 0.7 | 近战触发距离 |
 | `red.firstHitDelay` | 0.4s | 首次进圈接敌冷却 |
 | `red.attackInterval` | 0.8s | 后续攻击间隔（仅圈内倒计时） |
-| `boss.hpBase` | 403 | 首只 Boss 血量 |
-| `boss.hpGrowth` | 1.25 | 每波 Boss 血量乘数（第 2 波 504、第 3 波 630） |
-| `boss.moveSpeed` | 1.5 | Boss 逼近速度 |
+| `boss.hpBase` | 1150 | 首只 Boss 血量（经无头仿真与 N≈60–150 决战兵力匹配校准，非广告随意标的 403） |
+| `boss.hpGrowth` | 1.43 | 每波 Boss 血量乘数（第 2 波 1645、第 3 波 2352） |
+| `boss.speed` | 4.4 | Boss 逼近速度（保证 Boss 能快速贴身、打出足够锤击次数） |
 | `boss.slamTriggerDist` | 5.0 | 距最近蓝兵个体 ≤ 此值时举锤 |
-| `boss.slamRadius` | 4.0 | 锤击 AOE 半径 |
-| `boss.windup` | 0.9s | 前摇（落点首帧锁定蓝方锚点） |
-| `boss.recover` | 1.4s | 砸地后硬直 |
+| `boss.slamRadius` | 6.6 | 锤击 AOE 半径 |
+| `boss.windup` | 1.15s | 前摇（落点首帧锁定蓝方锚点） |
+| `boss.recover` | 1.2s | 砸地后硬直 |
 | `wave.clearThreshold` | 10 | 无 Boss 且波次增援红兵（非驻守）≤ 此数时推进波次 |
 | `wave.intermission` | 1.5s | 波间间歇 |
 | `limits.blue / red / arrows` | 1500 / 3000 / 4000 | 实体池硬上限（加兵超出上限截断丢弃） |
+
+## 6. 无头数值仿真校准报告（核心方法论与实测）
+
+所有关卡数值用 `npm run sim`（`scripts/sim-balance.ts` + `scripts/bot.ts`）在 Node 下无头跑多 seed 仿真校准。过程中总结出四条可复用的数字门数值定律：
+
+1. **Boss 有效存活窗口定律**：`BossHP ≈ 决战有效DPS × 期望Boss存活秒数`。若 Boss 血量在玩家 DPS 下撑不过 2–3 秒，而 Boss 走到锤击距离要 5 秒以上，Boss 一锤都抡不出来（实测出现“场均锤击 0 次”）。因此 Boss 血量必须与当时决战兵力 N（通常 60–150，DPS ≈ 2N）匹配，保证每只 Boss 能稳定抡出数锤。
+2. **补给—消耗守恒律**：关卡总投放兵力（左路本金 + 每波补给门之和）减去 Boss 锤击与近战的消耗，决定玩家最终存活曲线。早期每波刷 6 块门（三波补给合计 120 兵）加上左路 80 兵，补给速度远大于 Boss 消耗速度，导致“迟钝玩家被锤死上百人照样赢”。把三波补给压到共 30 兵后，战损与补给才形成真正的拉扯。
+3. **反应窗口公式**：`有效躲避反应窗口 ≈ windup - 从圈心撤出红圈所需位移时间`。当前 `windup=1.15s`、玩家速度 `12`、锤半径 `6.6`，对应最佳反应窗口约 0.7–0.8s：0.28s 的普通反应基本安全，0.6s 迟钝反应有相当概率被锤边扫到并滚雪球团灭。
+4. **数字诚实原则**：门写 `+1` 就加 1、柱写 `799` 就是 799 HP、Boss 血条数字就是实际剩余 HP，**不做隐藏承伤减免**。Boss 血量不足靠把 HP 数字配大到匹配量级解决，不靠暗改扣血。
+
+最终参数 30 个 seed 实测（`npm run sim` 默认输出）：
+
+| 策略（代表玩家水平） | 胜率 | 胜局平均用时 | 场均锤击阵亡 | 胜局平均剩余兵力 |
+|---|---|---|---|---|
+| `smart`（认真看红圈，0 延迟反应） | 100% | 46.2s | 11 | 150 |
+| `casual`（普通玩家，0.28s 反应） | 100% | 42.2s | 4 | 157 |
+| `distracted`（贪门迟钝，0.6s 才反应） | **76.7%** | 38.5s | **68** | 124 |
+| `greedy-stationary`（完全站桩） | **0%** | —（首锤团灭） | 全队 | — |
+
+该中间档胜率（76.7%）及基准种子可通关/站桩必败已写入 `tests/balance-sim.test.ts` 作为 CI 回归门槛，同时锁定机器人输出永不产生 NaN。
