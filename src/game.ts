@@ -1,5 +1,5 @@
 import { SoundSystem } from './audio/sound';
-import { InputController } from './input';
+import { InputController, shouldHandleRestartKey } from './input';
 import { GameRenderer } from './render/GameRenderer';
 import type { SimEvent } from './sim/types';
 import { World } from './sim/world';
@@ -68,10 +68,10 @@ export class Game {
   };
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (e.code === 'KeyR') {
+    if (shouldHandleRestartKey(e, this.mode)) {
       this.sound.unlock();
       this.restart();
-    } else if (e.code === 'Escape' || e.code === 'KeyP') {
+    } else if (!e.repeat && !e.isComposing && (e.code === 'Escape' || e.code === 'KeyP')) {
       if (this.mode === 'playing') this.pause();
       else if (this.mode === 'paused') this.resume();
     }
@@ -108,6 +108,8 @@ export class Game {
   }
 
   restart(): void {
+    const active = document.activeElement as HTMLElement | null;
+    if (active && this.stage.contains(active)) active.blur();
     const nextSeed = this.world.seed;
     this.world = new World(undefined, nextSeed);
     this.renderer.resetVisuals();

@@ -31,6 +31,22 @@ export function pointerDeltaToWorld(
   return { dx: -dxPx * scale, dz: -dyPx * scale };
 }
 
+export function shouldStartDrag(eventTarget: EventTarget | null, canStart: boolean): boolean {
+  if (!canStart) return false;
+  if (eventTarget && typeof (eventTarget as Element).closest === 'function') {
+    const el = eventTarget as Element;
+    if (el.closest('button, .ng-card, .ng-overlay, [data-ui-interactive]')) return false;
+  }
+  return true;
+}
+
+export function shouldHandleRestartKey(
+  e: { code: string; repeat: boolean; isComposing: boolean },
+  mode: string,
+): boolean {
+  return e.code === 'KeyR' && !e.repeat && !e.isComposing && mode !== 'menu';
+}
+
 export const MAX_POINTER_BUFFER_WORLD = 12;
 
 export class PointerBuffer {
@@ -75,6 +91,7 @@ export class PointerBuffer {
 }
 
 export class InputController {
+  private readonly target: HTMLElement;
   private readonly keys = new Set<string>();
   private activePointerId: number | null = null;
   private lastX = 0;
@@ -83,10 +100,11 @@ export class InputController {
   private readonly disposers: Array<() => void> = [];
 
   constructor(target: HTMLElement) {
+    this.target = target;
     target.style.touchAction = 'none';
 
     const onPointerDown = (e: PointerEvent) => {
-      if (this.activePointerId !== null) return;
+      if (!shouldStartDrag(e.target, this.activePointerId === null)) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       this.activePointerId = e.pointerId;
       this.lastX = e.clientX;
@@ -97,6 +115,7 @@ export class InputController {
         // 某些自动化环境不支持 capture，忽略即可
       }
     };
+    const releaseCapture = (pointerId: number) => this.releasePointer(pointerId);
     const onPointerMove = (e: PointerEvent) => {
       if (this.activePointerId !== e.pointerId) return;
       this.buffer.push(
@@ -110,6 +129,7 @@ export class InputController {
     const endPointer = (e: PointerEvent) => {
       if (this.activePointerId !== e.pointerId) return;
       this.activePointerId = null;
+      releaseCapture(e.pointerId);
       if (e.type === 'pointercancel') this.buffer.clear();
     };
     const onKeyDown = (e: KeyboardEvent) => {
@@ -152,8 +172,23 @@ export class InputController {
     return { dx: keyCmd.dx + ptrCmd.dx, dz: keyCmd.dz + ptrCmd.dz };
   }
 
+  private releasePointer(pointerId: number): void {
+    try {
+      if (typeof this.target.releasePointerCapture !== 'function') return;
+      if (
+        typeof this.target.hasPointerCapture !== 'function' ||
+        this.target.hasPointerCapture(pointerId)
+      ) {
+        this.target.releasePointerCapture(pointerId);
+      }
+    } catch {
+      // 忽略已释放或非活跃指针异常
+    }
+  }
+
   clear(): void {
     this.keys.clear();
+    if (this.activePointerId !== null) this.releasePointer(this.activePointerId);
     this.activePointerId = null;
     this.buffer.clear();
   }
