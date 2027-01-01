@@ -273,9 +273,18 @@ export class Hud {
     this.theoryEl.textContent = `${world.getTheoreticalDps().toFixed(1)} DPS`;
     this.dpsEl.textContent = world.getRecentDps().toFixed(1);
     const bossHp = world.bosses.reduce((acc, b) => acc + Math.max(0, b.hp), 0);
-    const stateMap: Record<string, string> = { approach: '逼近', windup: '举锤!', recover: '硬直' };
+    const stateMap: Record<string, string> = {
+      approach: '逼近',
+      windup: '预警!',
+      active: '冲撞/连发',
+      recover: '硬直',
+    };
     const b0 = world.bosses[0];
-    this.bossEl.textContent = b0 ? `${stateMap[b0.state]} / ${Math.ceil(bossHp)}` : '已清空';
+    this.bossEl.textContent = b0
+      ? world.bosses.length >= 2
+        ? `双 Boss · ${Math.ceil(bossHp)}`
+        : `${stateMap[b0.state] ?? b0.state} / ${Math.ceil(bossHp)}`
+      : '已清空';
 
     if (this.detailsOpen) {
       this.detailEls.gateGain.textContent = `+${formatPower(world.stats.gateGain)}`;

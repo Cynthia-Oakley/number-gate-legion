@@ -3,6 +3,7 @@ import { pushCircleOutOfAabb, segmentAabbT, segmentCircleT } from '../geometry';
 import { hash01 } from '../rng';
 import type { BossState, PillarState } from '../types';
 import type { World } from '../world';
+import { isPointInHazard } from './hazards';
 
 const GRID_CELL = 2.0;
 const GRID_MIN_X = -12;
@@ -36,7 +37,8 @@ export function updateBlueShooting(dt: number, world: World): void {
   const weaponMul = cfg.weapon.damageMul ** world.weaponLevel;
   const spacing = cfg.weapon.streamSpacing;
   for (let i = 0; i < world.blueCount; i++) {
-    world.bcool[i] -= dt;
+    const inIce = isPointInHazard(world, world.bx[i], world.bz[i], 'freeze');
+    world.bcool[i] -= dt * (inIce ? cfg.bossKinds.freeze.shootRateMul : 1);
     if (world.bcool[i] > 0) continue;
     world.bcool[i] = interval;
     const tierFactor = cfg.tier.mergeK ** (Math.max(1, world.btier[i] || 1) - 1);
@@ -61,6 +63,7 @@ export function cleanupDeadBosses(world: World): void {
     const boss: BossState = world.bosses[b];
     if (boss.hp <= 0) {
       world.events.push({ type: 'bossDie', x: boss.x, z: boss.z });
+      world.bossesKilled++;
       world.removeBossAt(b);
     }
   }
