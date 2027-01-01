@@ -385,7 +385,8 @@ export class GameRenderer {
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.clearRect(0, 0, 256, 160);
-      ctx.font = `900 ${label.length >= 3 ? 76 : 92}px system-ui, -apple-system, "PingFang SC", sans-serif`;
+      const fontSize = Math.min(92, Math.floor(205 / Math.max(1, label.length * 0.62)));
+      ctx.font = `900 ${fontSize}px system-ui, -apple-system, "PingFang SC", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineWidth = 12;

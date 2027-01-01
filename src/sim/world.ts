@@ -1,5 +1,6 @@
 import { BALANCE, type BalanceConfig } from '../config/balance';
-import { LEVEL_1, type LevelConfig } from '../config/levels';
+import { LEVEL_CURVE, type LevelConfig, type LevelCurveConfig } from '../config/levels';
+import { generateLevelConfig, initialBluePower, initialWeaponLevel, levelSeed } from './levelGen';
 import { createRng } from './rng';
 import { updateBosses } from './systems/boss';
 import { updateCombat, weaponStreamCount } from './systems/combat';
@@ -10,6 +11,7 @@ import {
   addBluePower,
   blueEquivalent as calcBlueEquivalent,
   redEquivalent as calcRedEquivalent,
+  spawnBlueCanonicalPower,
   spawnRedGroupBudget,
   spawnRedGroupExact,
 } from './systems/squad';
@@ -24,6 +26,14 @@ import type {
 } from './types';
 
 export type GamePhase = 'playing' | 'defeat' | 'victory';
+
+export interface WorldOptions {
+  level?: number;
+  seed?: number;
+  config?: BalanceConfig;
+  curve?: LevelCurveConfig;
+  levelConfig?: LevelConfig;
+}
 
 export interface WorldStats {
   gateGain: number;
@@ -47,6 +57,8 @@ export class World {
   readonly level: LevelConfig;
   readonly rng: () => number;
   readonly seed: number;
+  readonly levelNumber: number;
+  readonly levelSeedValue: number;
 
   time = 0;
   phase: GamePhase = 'playing';
@@ -107,11 +119,45 @@ export class World {
   private rdHead = 0;
   private tickDamageAccum = 0;
 
-  constructor(level: LevelConfig = LEVEL_1, seed = 12345, config: BalanceConfig = BALANCE) {
-    this.level = structuredClone(level);
+  constructor(
+    optionsOrLevel: WorldOptions | LevelConfig = {},
+    legacySeed = 12345,
+    legacyConfig: BalanceConfig = BALANCE,
+  ) {
+    let levelCfg: LevelConfig;
+    let seed: number;
+    let config: BalanceConfig;
+    let levelNumber = 1;
+    let seedValue: number;
+    let weaponLevel = 0;
+    let canonicalInitialPower: number | null = null;
+
+    if ('segments' in optionsOrLevel) {
+      levelCfg = structuredClone(optionsOrLevel);
+      seed = legacySeed;
+      seedValue = legacySeed;
+      config = legacyConfig;
+      weaponLevel = 0;
+    } else {
+      levelNumber = Math.max(1, Math.floor(optionsOrLevel.level ?? 1));
+      const curve = optionsOrLevel.curve ?? LEVEL_CURVE;
+      seedValue = optionsOrLevel.seed ?? levelSeed(levelNumber);
+      seed = seedValue;
+      config = optionsOrLevel.config ?? BALANCE;
+      levelCfg = optionsOrLevel.levelConfig
+        ? structuredClone(optionsOrLevel.levelConfig)
+        : generateLevelConfig(levelNumber, seedValue, curve);
+      weaponLevel = initialWeaponLevel(levelNumber, curve);
+      canonicalInitialPower = initialBluePower(levelNumber, curve);
+    }
+
+    this.level = levelCfg;
+    this.levelNumber = levelNumber;
+    this.levelSeedValue = seedValue;
     this.config = structuredClone(config);
     this.seed = seed;
     this.rng = createRng(seed);
+    this.weaponLevel = weaponLevel;
     this.anchorX = this.level.anchorStart.x;
     this.anchorZ = this.level.anchorStart.z;
 
@@ -157,7 +203,11 @@ export class World {
       weaponGained: 0,
     };
 
-    this.spawnBlue(this.level.initialBlue, this.anchorX, this.anchorZ);
+    if (canonicalInitialPower !== null) {
+      spawnBlueCanonicalPower(this, canonicalInitialPower);
+    } else {
+      this.spawnBlue(this.level.initialBlue, this.anchorX, this.anchorZ);
+    }
     const seg0 = this.level.segments[0];
     if (seg0) {
       this.loadSegmentContent(seg0);

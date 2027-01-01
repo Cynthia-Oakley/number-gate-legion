@@ -1,5 +1,5 @@
 import { BALANCE, type BalanceConfig } from '../src/config/balance';
-import { LEVEL_1, type LevelConfig } from '../src/config/levels';
+import type { LevelConfig } from '../src/config/levels';
 
 export function makeTestLevel(overrides: Partial<LevelConfig> = {}): LevelConfig {
   return {
@@ -17,5 +17,3 @@ export function makeTestConfig(mutate?: (c: BalanceConfig) => void): BalanceConf
   if (mutate) mutate(cfg);
   return cfg;
 }
-
-export { LEVEL_1 };
