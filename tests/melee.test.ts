@@ -25,6 +25,8 @@ describe('近战按血量单体互殴（替代严格 1:1 换命）', () => {
   it('红兵每次冷却对 1 个最近蓝兵扣 HP，蓝兵不掉血即不死且红兵不陪死', () => {
     const w = meleeWorld();
     w.spawnBlue(1, 0, 0);
+    w.bx[0] = 0;
+    w.bz[0] = 0;
     w.spawnRedGroup(0.3, 0, 1, 1, 1, 45, true);
     w.rcool[0] = 0;
     w.bmelee.fill(999); // 禁止蓝兵反击干扰血量观察
@@ -41,6 +43,8 @@ describe('近战按血量单体互殴（替代严格 1:1 换命）', () => {
   it('高阶蓝兵血厚不被低级红兵秒，且能靠反击打死低血红兵', () => {
     const w = meleeWorld();
     w.spawnBlue(1, 0, 0);
+    w.bx[0] = 0;
+    w.bz[0] = 0;
     w.btier[0] = 3; // maxHp = hp1 * 9 = 36
     w.bhp[0] = w.config.archer.hp * w.config.tier.mergeK ** 2;
     w.bmelee[0] = 0;

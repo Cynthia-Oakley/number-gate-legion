@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import { BALANCE } from '../config/balance';
+import { gateLabel } from '../sim/systems/gates';
 import type { GateState, SimEvent } from '../sim/types';
 import type { World } from '../sim/world';
 import {
   type BossRig,
+  blueTierColor,
   createBossRig,
   createSoldierGeometry,
   FACTION_COLORS,
+  redTierColor,
+  tierVisualScale,
 } from './geometryFactory';
 import { createInkTexture } from './inkTexture';
 
@@ -161,12 +165,12 @@ export class GameRenderer {
 
     this.blueMesh = new THREE.InstancedMesh(
       createSoldierGeometry('archer'),
-      new THREE.MeshLambertMaterial({ color: FACTION_COLORS.blue }),
+      new THREE.MeshLambertMaterial({ color: 0xffffff }),
       BALANCE.limits.blueSlotCap,
     );
     this.redMesh = new THREE.InstancedMesh(
       createSoldierGeometry('red'),
-      new THREE.MeshLambertMaterial({ color: FACTION_COLORS.red }),
+      new THREE.MeshLambertMaterial({ color: 0xffffff }),
       BALANCE.limits.redSlotCap,
     );
     for (const m of [this.blueMesh, this.redMesh]) {
@@ -415,21 +419,16 @@ export class GameRenderer {
         }
         const group = new THREE.Group();
         const hex =
-          g.color === 'yellow'
-            ? FACTION_COLORS.gateYellow
-            : g.color === 'red'
-              ? FACTION_COLORS.gateRed
-              : FACTION_COLORS.gateBlue;
+          g.kind === 'weapon'
+            ? 0x12b5a5
+            : g.op === 'mul'
+              ? FACTION_COLORS.gateYellow
+              : g.color === 'red'
+                ? FACTION_COLORS.gateRed
+                : FACTION_COLORS.gateBlue;
         const body = new THREE.Mesh(this.gateBoxGeo, new THREE.MeshLambertMaterial({ color: hex }));
         group.add(body);
-        const label =
-          g.kind === 'weapon'
-            ? `武+${g.value}`
-            : g.op === 'mul'
-              ? `×${g.value}`
-              : g.op === 'sub'
-                ? `-${g.value}`
-                : `+${g.value}`;
+        const label = gateLabel(g);
         const tex = this.makeGateTexture(label, g.color);
         const planeGeo = this.gatePlaneGeo;
         const front = new THREE.Mesh(
@@ -546,32 +545,39 @@ export class GameRenderer {
     this.consumeEvents(events);
 
     this.blueMesh.count = world.blueCount;
+    const tmpCol = new THREE.Color();
     for (let i = 0; i < world.blueCount; i++) {
+      const tier = world.btier[i] || 1;
       this.dummy.position.set(
         world.bx[i],
         Math.abs(Math.sin(this.elapsed * 11 + i * 1.3)) * 0.05,
         world.bz[i],
       );
       this.dummy.rotation.set(0, 0, 0);
-      this.dummy.scale.set(1, 1, 1);
+      this.dummy.scale.setScalar(tierVisualScale(tier));
       this.dummy.updateMatrix();
       this.blueMesh.setMatrixAt(i, this.dummy.matrix);
+      this.blueMesh.setColorAt(i, tmpCol.setHex(blueTierColor(tier)));
     }
     this.blueMesh.instanceMatrix.needsUpdate = true;
+    if (this.blueMesh.instanceColor) this.blueMesh.instanceColor.needsUpdate = true;
 
     this.redMesh.count = world.redCount;
     for (let i = 0; i < world.redCount; i++) {
+      const tier = world.rtier[i] || 1;
       this.dummy.position.set(
         world.rx[i],
         Math.abs(Math.sin(this.elapsed * 10 + i * 2.1)) * 0.05,
         world.rz[i],
       );
       this.dummy.rotation.set(0, Math.PI, 0);
-      this.dummy.scale.set(1, 1, 1);
+      this.dummy.scale.setScalar(tierVisualScale(tier));
       this.dummy.updateMatrix();
       this.redMesh.setMatrixAt(i, this.dummy.matrix);
+      this.redMesh.setColorAt(i, tmpCol.setHex(redTierColor(tier)));
     }
     this.redMesh.instanceMatrix.needsUpdate = true;
+    if (this.redMesh.instanceColor) this.redMesh.instanceColor.needsUpdate = true;
 
     this.arrowMesh.count = world.arrowCount;
     for (let i = 0; i < world.arrowCount; i++) {

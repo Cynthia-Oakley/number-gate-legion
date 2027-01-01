@@ -52,6 +52,15 @@ function buildStaticSegments(): SegmentDef[] {
       value: 5 * s,
       color: 'blue',
     });
+    gates.push({
+      id: gid++,
+      x: -2.2,
+      z: zStart + 26,
+      kind: 'weapon',
+      op: 'add',
+      value: 1,
+      color: 'blue',
+    });
 
     segments.push({
       index: s,
