@@ -71,6 +71,8 @@ export interface SegmentDef {
 
 export interface LevelConfig {
   name: string;
+  themeId?: string;
+  themeName?: string;
   initialBlue: number;
   anchorStart: { x: number; z: number };
   bounds: { minX: number; maxX: number };

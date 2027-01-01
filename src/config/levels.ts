@@ -1,3 +1,5 @@
+import type { BossKind, ProjectileKind, SegmentKind } from '../sim/types';
+
 export type { LevelConfig } from '../sim/types';
 
 // 坐标约定：相机位于队伍后方朝 +Z 观察（+Y 向上），右手系下屏幕左方为世界 +X，屏幕右方为世界 -X。
@@ -34,6 +36,33 @@ export interface LevelCurveConfig {
   pillarLowHp: number;
   pillarHighHp: number;
   bossStandoffSpawnDist: number;
+  dualBossHpMul: number;
+  eliteBossHpMul: number;
+  eliteReinforceMul: number;
+  endlessGrowth: number;
+  endlessAddGrowth: number;
+  endlessSingleBossChance: number;
+  milestoneSegments: number;
+  themeSpanSegments: number;
+  supplyMobScale: number;
+  ambushMobMul: number;
+  secondBossDelay: number;
+  bossKindHpMul: Record<BossKind, number>;
+}
+
+export interface LevelTheme {
+  id: string;
+  name: string;
+  description: string;
+  minSegments: number;
+  maxSegments: number;
+  segmentWeights: Record<SegmentKind, number>;
+  bossWeights: Record<BossKind, number>;
+  redKindWeights: { melee: number; shield: number; rusher: number; thrower: number };
+  singleBossChance: number;
+  distinctKindBias: number;
+  mulChance: number;
+  weaponKinds: ProjectileKind[];
 }
 
 export const LEVEL_CURVE: LevelCurveConfig = {
@@ -69,4 +98,103 @@ export const LEVEL_CURVE: LevelCurveConfig = {
   pillarLowHp: 3,
   pillarHighHp: 799,
   bossStandoffSpawnDist: 14,
+  dualBossHpMul: 0.72,
+  eliteBossHpMul: 1.2,
+  eliteReinforceMul: 1.2,
+  endlessGrowth: 1.26,
+  endlessAddGrowth: 1.16,
+  endlessSingleBossChance: 0.62,
+  milestoneSegments: 6,
+  themeSpanSegments: 4,
+  supplyMobScale: 0.15,
+  ambushMobMul: 1.25,
+  secondBossDelay: 0.7,
+  bossKindHpMul: { hammer: 1, charger: 1, burn: 1, freeze: 1, meteor: 1 },
 };
+
+export const LEVEL_THEMES: LevelTheme[] = [
+  {
+    id: 'intro',
+    name: '初阵试炼',
+    description: '近战红兵与大锤 Boss 教学，单 Boss 压力，纯弓入门',
+    minSegments: 4,
+    maxSegments: 4,
+    segmentWeights: { supply: 0.14, ambush: 0.36, boss: 0.5, elite: 0 },
+    bossWeights: { hammer: 10, charger: 0, burn: 0, freeze: 0, meteor: 0 },
+    redKindWeights: { melee: 0.88, shield: 0.12, rusher: 0, thrower: 0 },
+    singleBossChance: 1,
+    distinctKindBias: 2,
+    mulChance: 0.25,
+    weaponKinds: ['arrow'],
+  },
+  {
+    id: 'shieldCharge',
+    name: '铁盾冲锋',
+    description: '盾兵与冲锋兵混编伏击，重锤与冲撞 Boss 轮番压迫',
+    minSegments: 4,
+    maxSegments: 6,
+    segmentWeights: { supply: 0.14, ambush: 0.38, boss: 0.38, elite: 0.1 },
+    bossWeights: { hammer: 4, charger: 5, burn: 0.5, freeze: 0.5, meteor: 1 },
+    redKindWeights: { melee: 0.35, shield: 0.32, rusher: 0.33, thrower: 0 },
+    singleBossChance: 0.68,
+    distinctKindBias: 2,
+    mulChance: 0.25,
+    weaponKinds: ['arrow', 'pierce'],
+  },
+  {
+    id: 'frost',
+    name: '冰原冻土',
+    description: '冻结控制 Boss 铺设减速冰面，寒冰弹种反制群敌',
+    minSegments: 4,
+    maxSegments: 6,
+    segmentWeights: { supply: 0.14, ambush: 0.28, boss: 0.44, elite: 0.14 },
+    bossWeights: { hammer: 1, charger: 1, burn: 0.5, freeze: 7, meteor: 0.5 },
+    redKindWeights: { melee: 0.45, shield: 0.2, rusher: 0.25, thrower: 0.1 },
+    singleBossChance: 0.62,
+    distinctKindBias: 2,
+    mulChance: 0.24,
+    weaponKinds: ['ice', 'arrow'],
+  },
+  {
+    id: 'ember',
+    name: '烈焰灼土',
+    description: '灼烧 Boss 火池封锁走位，烈焰与穿透弹种清场',
+    minSegments: 4,
+    maxSegments: 6,
+    segmentWeights: { supply: 0.14, ambush: 0.28, boss: 0.44, elite: 0.14 },
+    bossWeights: { hammer: 1, charger: 0.8, burn: 7, freeze: 0.3, meteor: 0.9 },
+    redKindWeights: { melee: 0.42, shield: 0.25, rusher: 0.23, thrower: 0.1 },
+    singleBossChance: 0.62,
+    distinctKindBias: 2,
+    mulChance: 0.24,
+    weaponKinds: ['fire', 'pierce'],
+  },
+  {
+    id: 'meteorVolley',
+    name: '落石枪林',
+    description: '弹幕落石连波轰炸与投矛兵齐射，穿透箭破阵',
+    minSegments: 4,
+    maxSegments: 6,
+    segmentWeights: { supply: 0.14, ambush: 0.3, boss: 0.42, elite: 0.14 },
+    bossWeights: { hammer: 0.6, charger: 0.6, burn: 0.8, freeze: 0.4, meteor: 7 },
+    redKindWeights: { melee: 0.28, shield: 0.16, rusher: 0.16, thrower: 0.4 },
+    singleBossChance: 0.62,
+    distinctKindBias: 2,
+    mulChance: 0.24,
+    weaponKinds: ['pierce', 'ice'],
+  },
+  {
+    id: 'duo',
+    name: '双雄争霸',
+    description: '高频精英双 Boss 组合与全兵种混战，全弹种武器池',
+    minSegments: 5,
+    maxSegments: 7,
+    segmentWeights: { supply: 0.1, ambush: 0.18, boss: 0.3, elite: 0.42 },
+    bossWeights: { hammer: 2, charger: 2, burn: 2, freeze: 2, meteor: 2 },
+    redKindWeights: { melee: 0.3, shield: 0.24, rusher: 0.23, thrower: 0.23 },
+    singleBossChance: 0.2,
+    distinctKindBias: 2,
+    mulChance: 0.28,
+    weaponKinds: ['fire', 'ice', 'pierce', 'arrow'],
+  },
+];
