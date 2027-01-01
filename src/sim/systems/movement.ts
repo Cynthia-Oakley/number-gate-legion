@@ -49,6 +49,31 @@ function pushOutOfAlivePillars(
   return { x: px, z: pz };
 }
 
+function steerTargetAroundPillars(
+  world: World,
+  cx: number,
+  cz: number,
+  tx: number,
+  tz: number,
+  sr: number,
+): { x: number; z: number } {
+  for (const p of world.pillars) {
+    if (!p.alive) continue;
+    const halfW = p.width / 2 + sr;
+    const halfD = p.depth / 2 + sr;
+    if (Math.abs(cx - p.x) >= halfW) continue;
+    if (cz > p.z + halfD) continue;
+    if (tz <= p.z - halfD) continue;
+    const pad = sr * 1.6;
+    const leftX = p.x - p.width / 2 - pad;
+    const rightX = p.x + p.width / 2 + pad;
+    const sideX = Math.abs(cx - leftX) <= Math.abs(cx - rightX) ? leftX : rightX;
+    const b = world.level.bounds;
+    return { x: Math.min(Math.max(sideX, b.minX), b.maxX), z: cz };
+  }
+  return { x: tx, z: tz };
+}
+
 export function updateMovement(dt: number, input: InputCommand, world: World): void {
   const frozen = isPointInHazard(world, world.anchorX, world.anchorZ, 'freeze');
   const maxStep =
@@ -71,7 +96,8 @@ export function updateMovement(dt: number, input: InputCommand, world: World): v
   for (let i = 0; i < world.blueCount; i++) {
     const tx = ax + slotOX[i];
     const tz = az + slotOZ[i];
-    const target = pushOutOfAlivePillars(tx, tz, sr, world.pillars);
+    const steered = steerTargetAroundPillars(world, world.bx[i], world.bz[i], tx, tz, sr);
+    const target = pushOutOfAlivePillars(steered.x, steered.z, sr, world.pillars);
     const cx = world.bx[i];
     const cz = world.bz[i];
     const vx = target.x - cx;

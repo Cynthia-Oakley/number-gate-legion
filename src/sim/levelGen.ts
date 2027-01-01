@@ -154,6 +154,9 @@ export interface SegmentBuildContext {
   pillarScale: number;
   forceSingleBoss: boolean;
   singleChanceOverride?: number;
+  mulChanceOverride?: number;
+  weaponGatesOverride?: number;
+  rightMulGate?: boolean;
   isIntro: boolean;
   finale: 'hammer' | 'boss' | 'elite' | null;
   idSalt: number;
@@ -197,7 +200,8 @@ export function buildSegmentContent(ctx: SegmentBuildContext): SegmentDef {
     hp: Math.max(1, Math.round(curve.pillarLowHp * ctx.pillarScale)),
   });
 
-  const rightX = Math.min(Math.max(columns[columns.length - 1] ?? -5.8, -7.5), 7.5);
+  const negCols = columns.filter((c) => c < 0);
+  const rightX = Math.min(Math.max(negCols[negCols.length - 1] ?? -5.8, -7.5), 7.5);
   pillars.push({
     id: pillarId++,
     x: rightX,
@@ -206,14 +210,17 @@ export function buildSegmentContent(ctx: SegmentBuildContext): SegmentDef {
     depth: 1.2,
     hp: Math.max(1, Math.round(curve.pillarHighHp * ctx.pillarScale)),
   });
+  const useRightMul = ctx.rightMulGate ?? true;
   gates.push({
     id: gateId++,
     x: rightX,
     z: zStart + 22,
     kind: 'unit',
-    op: 'mul',
-    value: curve.gateMulPool[0] ?? 2,
-    color: 'yellow',
+    op: useRightMul ? 'mul' : 'add',
+    value: useRightMul
+      ? (curve.gateMulPool[0] ?? 2)
+      : Math.max(1, Math.round(curve.gateAddPool[2] ?? 5) * ctx.addScale * 0.5),
+    color: useRightMul ? 'yellow' : 'blue',
   });
 
   const baseRows =
@@ -221,7 +228,8 @@ export function buildSegmentContent(ctx: SegmentBuildContext): SegmentDef {
   const rowCount = kind === 'supply' ? baseRows + 1 : baseRows;
   const rowStart = kind === 'supply' ? curve.choiceRowStartOffset - 6 : curve.choiceRowStartOffset;
   const rowSpacing = kind === 'supply' ? 10 : curve.choiceRowSpacing;
-  const mulChance = kind === 'supply' ? Math.min(0.7, theme.mulChance + 0.15) : theme.mulChance;
+  const baseMc = ctx.mulChanceOverride ?? theme.mulChance;
+  const mulChance = kind === 'supply' ? Math.min(0.7, baseMc + 0.15) : baseMc;
   for (let r = 0; r < rowCount; r++) {
     const gz = zStart + rowStart + r * rowSpacing;
     if (gz >= bossTriggerZ - 5) break;
@@ -259,15 +267,16 @@ export function buildSegmentContent(ctx: SegmentBuildContext): SegmentDef {
   }
 
   const weaponSlots = [
-    { x: 2.4, zOff: curve.choiceRowStartOffset - 5 },
-    { x: -2.4, zOff: curve.choiceRowStartOffset + 5 },
-    { x: 0, zOff: curve.choiceRowStartOffset + curve.choiceRowSpacing * 2 - 5 },
-    { x: 3.8, zOff: curve.choiceRowStartOffset + 8 },
-    { x: -3.8, zOff: curve.choiceRowStartOffset - 10 },
+    { x: -3.4, zOff: curve.choiceRowStartOffset - 5 },
+    { x: 3.4, zOff: curve.choiceRowStartOffset + 5 },
+    { x: -4.8, zOff: curve.choiceRowStartOffset + curve.choiceRowSpacing * 2 - 5 },
+    { x: 4.8, zOff: curve.choiceRowStartOffset + 8 },
+    { x: -2.8, zOff: curve.choiceRowStartOffset - 10 },
   ];
+  const weaponBase = ctx.weaponGatesOverride ?? curve.weaponGatesPerSegment;
   const weaponCount = Math.min(
     weaponSlots.length,
-    curve.weaponGatesPerSegment + (kind === 'supply' ? 2 : 0),
+    weaponBase + (ctx.weaponGatesOverride !== undefined ? 0 : kind === 'supply' ? 2 : 0),
   );
   for (let w = 0; w < weaponCount; w++) {
     const gz = zStart + weaponSlots[w].zOff;
@@ -527,7 +536,9 @@ export function generateEndlessSegment(
     curve,
     theme,
     rng,
-    baseHp: curve.bossHpBase * es,
+    baseHp:
+      curve.bossHpBase *
+      curve.endlessBossGrowth ** Math.max(0, idx - curve.endlessBossHpRampStartIndex),
     baseRedBudget: curve.redBudgetBase * es,
     baseReinforce: curve.reinforceBudgetBase * es,
     slamDamage: curve.slamDamageBase * curve.endlessSlamGrowth ** (idx - 1),
@@ -535,6 +546,9 @@ export function generateEndlessSegment(
     pillarScale: es,
     forceSingleBoss: idx <= 2,
     singleChanceOverride: singleChance,
+    mulChanceOverride: curve.endlessMulChance,
+    weaponGatesOverride: curve.endlessWeaponGates,
+    rightMulGate: curve.endlessRightMulGate,
     isIntro: false,
     finale: null,
     idSalt: 5000 + (idx % 1000),
