@@ -1,6 +1,6 @@
 {
   "name": "number-gate-legion",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "数字门军团：基于 Three.js 的开源数字门跑酷射击网页游戏（独立实现，与任何商业游戏无关）",
