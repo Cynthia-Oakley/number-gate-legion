@@ -1,5 +1,6 @@
 import { pushCircleOutOfAabb } from '../geometry';
 import type { World } from '../world';
+import { spawnRedGroupBudget } from './squad';
 
 const slamDeadScratch = new Uint8Array(4096);
 
@@ -11,6 +12,25 @@ export function updateBosses(dt: number, world: World): void {
   for (let i = 0; i < world.bosses.length; i++) {
     const boss = world.bosses[i];
     if (boss.hp <= 0) continue;
+    boss.elapsed += dt;
+
+    boss.reinforceTimer -= dt;
+    if (boss.reinforceTimer <= 0) {
+      boss.reinforceTimer = bcfg.reinforceInterval;
+      if (boss.reinforceBudget > 0) {
+        const ahead = Math.min(16, Math.max(7, (boss.z - world.anchorZ) * 0.55));
+        spawnRedGroupBudget(
+          world,
+          boss.x,
+          world.anchorZ + ahead,
+          boss.reinforceBudget,
+          bcfg.reinforceCols,
+          bcfg.reinforceSpacing,
+          45,
+          true,
+        );
+      }
+    }
 
     if (boss.state === 'approach') {
       const dx = world.anchorX - boss.x;
@@ -39,7 +59,8 @@ export function updateBosses(dt: number, world: World): void {
 
       if (Math.abs(boss.z - world.anchorZ) <= bcfg.slamTriggerDist) {
         boss.state = 'windup';
-        boss.timer = bcfg.windup;
+        boss.timer =
+          boss.elapsed >= bcfg.enrageSeconds ? bcfg.windup * bcfg.enrageWindupFactor : bcfg.windup;
         boss.lockX = world.anchorX;
         boss.lockZ = world.anchorZ;
       }
@@ -75,6 +96,9 @@ export function updateBosses(dt: number, world: World): void {
         boss.timer = bcfg.recover;
       }
     } else if (boss.state === 'recover') {
+      const dx = world.anchorX - boss.x;
+      const stepX = Math.min(Math.abs(dx), bcfg.chaseXSpeed * 1.25 * dt);
+      if (Math.abs(dx) > 1e-4) boss.x += Math.sign(dx) * stepX;
       boss.timer -= dt;
       if (boss.timer <= 0) boss.state = 'approach';
     }

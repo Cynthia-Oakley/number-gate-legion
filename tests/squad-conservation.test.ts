@@ -108,3 +108,33 @@ describe('红兵预算分配与全局模型容量', () => {
     expect(hpSum / w.config.red.baseHp).toBeCloseTo(3000, 5);
   });
 });
+
+describe('大规模当量运算复杂度护栏', () => {
+  it('一次 +5,000,000 当量门不逐个建对象，毫秒级完成且 E 精确增加 500 万', () => {
+    const w = bareWorld();
+    addBluePower(w, 10);
+    const t0 = performance.now();
+    addBluePower(w, 5_000_000, 0, 0);
+    const elapsed = performance.now() - t0;
+    expect(elapsed).toBeLessThan(50);
+    expect(blueEquivalent(w)).toBe(10 + 5_000_000);
+    expect(w.blueCount).toBeLessThanOrEqual(w.config.limits.blueSlotCap);
+  });
+});
+
+describe('终审修复：大乘法门同样与逻辑规模解耦', () => {
+  it('满 160 模型吃 ×1,000,000 门在 50ms 内完成且 E 精确乘 1,000,000、槽位不超上限', {
+    timeout: 20000,
+  }, () => {
+    const w = bareWorld();
+    addBluePower(w, 160);
+    const beforeE = w.blueEquivalent;
+    const t0 = performance.now();
+    multiplyBluePower(w, 1_000_000);
+    const elapsed = performance.now() - t0;
+    expect(elapsed).toBeLessThan(50);
+    expect(w.blueEquivalent).toBe(beforeE * 1_000_000);
+    expect(w.blueCount).toBeLessThanOrEqual(w.config.limits.blueSlotCap);
+    expect(Number.isFinite(w.blueEquivalent)).toBe(true);
+  });
+});

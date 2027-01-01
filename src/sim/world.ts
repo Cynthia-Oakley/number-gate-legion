@@ -283,6 +283,7 @@ export class World {
     hp: number,
     wave: number,
     slamDamage = this.config.boss.slamDamageBase,
+    reinforceBudget = 0,
   ): BossState {
     const boss: BossState = {
       id: this.nextBossId++,
@@ -296,6 +297,9 @@ export class World {
       lockX: x,
       lockZ: z,
       slamDamage,
+      elapsed: 0,
+      reinforceTimer: this.config.boss.reinforceInterval,
+      reinforceBudget,
     };
     this.bosses.push(boss);
     return boss;
