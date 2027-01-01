@@ -153,12 +153,12 @@ export class GameRenderer {
     this.blueMesh = new THREE.InstancedMesh(
       createSoldierGeometry('archer'),
       new THREE.MeshLambertMaterial({ color: FACTION_COLORS.blue }),
-      BALANCE.limits.blue,
+      BALANCE.limits.blueSlotCap,
     );
     this.redMesh = new THREE.InstancedMesh(
       createSoldierGeometry('red'),
       new THREE.MeshLambertMaterial({ color: FACTION_COLORS.red }),
-      BALANCE.limits.red,
+      BALANCE.limits.redSlotCap,
     );
     for (const m of [this.blueMesh, this.redMesh]) {
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

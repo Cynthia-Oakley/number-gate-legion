@@ -2,13 +2,14 @@ import { BALANCE, type BalanceConfig } from '../src/config/balance';
 import { LEVEL_1, type LevelConfig } from '../src/config/levels';
 
 export function makeTestLevel(overrides: Partial<LevelConfig> = {}): LevelConfig {
-  const base = structuredClone(LEVEL_1);
-  base.gates = [];
-  base.pillars = [];
-  base.mobGroups = [];
-  base.firstBoss = { x: 0, z: 400, hp: 100000, escort: 0 };
-  base.maxWaves = 0;
-  return { ...base, ...overrides };
+  return {
+    name: '测试关',
+    initialBlue: 4,
+    anchorStart: { x: 0, z: 2 },
+    bounds: { minX: -9, maxX: 9 },
+    segments: [],
+    ...overrides,
+  };
 }
 
 export function makeTestConfig(mutate?: (c: BalanceConfig) => void): BalanceConfig {
@@ -16,3 +17,5 @@ export function makeTestConfig(mutate?: (c: BalanceConfig) => void): BalanceConf
   if (mutate) mutate(cfg);
   return cfg;
 }
+
+export { LEVEL_1 };

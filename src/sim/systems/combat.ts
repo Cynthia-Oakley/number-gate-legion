@@ -93,7 +93,6 @@ function acquireTarget(world: World, i: number): Candidate | null {
 
   for (let j = 0; j < world.redCount; j++) {
     if (world.rhp[j] <= 0) continue;
-    if ((world.redReservations.get(world.ruid[j]) ?? 0) >= world.rhp[j] - 1e-6) continue;
     consider(
       1,
       j,
@@ -145,17 +144,8 @@ export function updateBlueShooting(dt: number, world: World): void {
     world.vz[k] = (vz / vLen) * world.config.arrow.speed;
     world.age[k] = 0;
     world.bcool[i] = interval;
+    world.admg[k] = world.config.archer.damage;
     shots++;
-    if (target.kind === 1) {
-      const uid = world.ruid[target.index];
-      world.aresUid[k] = uid;
-      world.redReservations.set(
-        uid,
-        (world.redReservations.get(uid) ?? 0) + world.config.archer.damage,
-      );
-    } else {
-      world.aresUid[k] = -1;
-    }
   }
   if (shots > 0) world.events.push({ type: 'shoot', count: shots });
 }
@@ -173,10 +163,11 @@ export function cleanupDeadBosses(world: World): void {
 export function updateArrows(dt: number, world: World): void {
   deadArrowScratch.fill(0, 0, world.arrowCount);
   deadRedScratch.fill(0, 0, world.redCount);
-  const dmg = world.config.archer.damage;
+  void 0;
   const maxLife = world.config.archer.range / world.config.arrow.speed;
 
   for (let a = 0; a < world.arrowCount; a++) {
+    const dmg = world.admg[a] > 0 ? world.admg[a] : world.config.archer.damage;
     const x0 = world.ax[a];
     const z0 = world.az[a];
     const x1 = x0 + world.vx[a] * dt;

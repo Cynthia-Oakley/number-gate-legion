@@ -207,10 +207,9 @@ export class Hud {
     this.pauseBtn.textContent = mode === 'paused' ? '继续' : '暂停';
 
     this.countEl.textContent = String(world.blueCount);
-    const waveText =
-      world.level.maxWaves > 0 ? `第 ${world.wave}/${world.level.maxWaves} 波` : '沙盒';
+    const waveText = `第 ${world.currentSegment}/${world.level.segments.length} 段`;
     this.waveEl.textContent =
-      world.waveState === 'intermission' ? `${waveText} · 整备中` : waveText;
+      world.segmentPhase === 'intermission' ? `${waveText} · 整备中` : waveText;
     this.peakEl.textContent = `最高兵力：${world.stats.peakBlue}　红兵：${world.redCount}`;
 
     this.theoryEl.textContent = `${(world.blueCount / world.config.archer.fireInterval).toFixed(0)} 箭/s`;

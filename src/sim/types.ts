@@ -1,13 +1,16 @@
 export type GateOp = 'add' | 'sub' | 'mul';
+export type GateKind = 'unit' | 'weapon';
 export type GateColor = 'blue' | 'yellow' | 'red';
 
 export interface GateDef {
   id: number;
   x: number;
   z: number;
+  kind: GateKind;
   op: GateOp;
   value: number;
   color: GateColor;
+  groupId?: number;
 }
 
 export interface PillarDef {
@@ -24,32 +27,30 @@ export interface MobGroupDef {
   cx: number;
   cz: number;
   count: number;
+  budget?: number;
   cols: number;
   spacing: number;
   activationRange: number;
 }
 
-export interface WaveSupplyGate {
-  dx: number;
-  dz: number;
-  op: GateOp;
-  value: number;
+export interface SegmentDef {
+  index: number;
+  zStart: number;
+  bossTriggerZ: number;
+  playerHoldZ: number;
+  gates: GateDef[];
+  pillars: PillarDef[];
+  mobs: MobGroupDef[];
+  boss: { x: number; z: number; hp: number; escort: number };
+  slamDamage: number;
 }
 
 export interface LevelConfig {
   name: string;
   initialBlue: number;
   anchorStart: { x: number; z: number };
-  bounds: { minX: number; maxX: number; minZ: number; maxAnchorZ: number };
-  gates: GateDef[];
-  pillars: PillarDef[];
-  mobGroups: MobGroupDef[];
-  firstBoss: { x: number; z: number; hp: number; escort: number };
-  maxWaves: number;
-  bossHpBase: number;
-  bossHpGrowth: number;
-  waveEscort: number[];
-  waveSupplyOffsets: WaveSupplyGate[][];
+  bounds: { minX: number; maxX: number };
+  segments: SegmentDef[];
 }
 
 export interface GateState extends GateDef {
@@ -72,6 +73,7 @@ export interface BossState {
   timer: number;
   lockX: number;
   lockZ: number;
+  slamDamage: number;
 }
 
 export interface InputCommand {
@@ -80,12 +82,12 @@ export interface InputCommand {
 }
 
 export type SimEvent =
-  | { type: 'gate'; x: number; z: number; label: string; added: number }
+  | { type: 'gate'; x: number; z: number; label: string; added: number; kind?: GateKind }
   | { type: 'shoot'; count: number }
   | { type: 'mobDie'; x: number; z: number; faction: 'blue' | 'red' }
   | { type: 'pillarHit'; pillarId: number }
   | { type: 'pillarBreak'; pillarId: number; x: number; z: number }
   | { type: 'slam'; x: number; z: number; radius: number; killed: number }
   | { type: 'bossDie'; x: number; z: number }
-  | { type: 'waveStart'; wave: number }
+  | { type: 'segmentStart'; segment: number }
   | { type: 'gameOver'; victory: boolean };

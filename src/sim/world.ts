@@ -5,7 +5,6 @@ import { updateBosses } from './systems/boss';
 import { updateCombat } from './systems/combat';
 import { updateGates } from './systems/gates';
 import { updateMovement } from './systems/movement';
-import { updateWaves } from './systems/waves';
 import type {
   BossState,
   GateColor,
@@ -26,9 +25,14 @@ export interface WorldStats {
   bossDamage: number;
   pillarDamage: number;
   peakBlue: number;
+  peakEquivalent: number;
+  powerLostMelee: number;
+  powerLostSlam: number;
+  weaponGained: number;
 }
 
 const DAMAGE_RING_SIZE = 512;
+const POOL_MARGIN = 128;
 
 export class World {
   readonly config: BalanceConfig;
@@ -38,9 +42,12 @@ export class World {
 
   time = 0;
   phase: GamePhase = 'playing';
-  wave = 1;
-  waveState: 'active' | 'intermission' = 'active';
-  waveTimer = 0;
+  currentSegment = 1;
+  segmentPhase: 'approach' | 'boss' | 'intermission' = 'approach';
+  segmentTimer = 0;
+  bossesKilled = 0;
+  weaponLevel = 0;
+  anchorHoldZ: number | null = null;
   anchorX: number;
   anchorZ: number;
 
@@ -51,11 +58,16 @@ export class World {
   readonly bx: Float32Array;
   readonly bz: Float32Array;
   readonly bcool: Float32Array;
+  readonly btier: Uint16Array;
+  readonly bhp: Float32Array;
+  readonly bmelee: Float32Array;
 
   readonly rx: Float32Array;
   readonly rz: Float32Array;
   readonly rcool: Float32Array;
   readonly rhp: Float32Array;
+  readonly rmaxhp: Float32Array;
+  readonly rtier: Uint16Array;
   readonly ruid: Int32Array;
   readonly rengaged: Uint8Array;
   readonly rhomeZ: Float32Array;
@@ -68,15 +80,15 @@ export class World {
   readonly vx: Float32Array;
   readonly vz: Float32Array;
   readonly age: Float32Array;
-  readonly aresUid: Int32Array;
+  readonly admg: Float32Array;
 
-  readonly redReservations = new Map<number, number>();
   nextRedUid = 1;
   nextBossId = 1;
   private nextGateId = 10000;
+  private nextPillarId = 50000;
 
-  readonly pillars: PillarState[];
-  readonly gates: GateState[];
+  readonly pillars: PillarState[] = [];
+  readonly gates: GateState[] = [];
   readonly bosses: BossState[] = [];
 
   readonly stats: WorldStats;
@@ -95,16 +107,21 @@ export class World {
     this.anchorX = this.level.anchorStart.x;
     this.anchorZ = this.level.anchorStart.z;
 
-    const maxBlue = this.config.limits.blue;
-    const maxRed = this.config.limits.red;
+    const maxBlue = this.config.limits.blueSlotCap + POOL_MARGIN;
+    const maxRed = this.config.limits.redSlotCap + POOL_MARGIN;
     const maxArrows = this.config.arrow.maxActive;
     this.bx = new Float32Array(maxBlue);
     this.bz = new Float32Array(maxBlue);
     this.bcool = new Float32Array(maxBlue);
+    this.btier = new Uint16Array(maxBlue);
+    this.bhp = new Float32Array(maxBlue);
+    this.bmelee = new Float32Array(maxBlue);
     this.rx = new Float32Array(maxRed);
     this.rz = new Float32Array(maxRed);
     this.rcool = new Float32Array(maxRed);
     this.rhp = new Float32Array(maxRed);
+    this.rmaxhp = new Float32Array(maxRed);
+    this.rtier = new Uint16Array(maxRed);
     this.ruid = new Int32Array(maxRed);
     this.rengaged = new Uint8Array(maxRed);
     this.rhomeZ = new Float32Array(maxRed);
@@ -116,10 +133,8 @@ export class World {
     this.vx = new Float32Array(maxArrows);
     this.vz = new Float32Array(maxArrows);
     this.age = new Float32Array(maxArrows);
-    this.aresUid = new Int32Array(maxArrows);
+    this.admg = new Float32Array(maxArrows);
 
-    this.pillars = this.level.pillars.map((p) => ({ ...p, maxHp: p.hp, alive: true }));
-    this.gates = this.level.gates.map((g) => ({ ...g, alive: true }));
     this.stats = {
       gateGain: 0,
       meleeLost: 0,
@@ -128,42 +143,67 @@ export class World {
       bossDamage: 0,
       pillarDamage: 0,
       peakBlue: 0,
+      peakEquivalent: 0,
+      powerLostMelee: 0,
+      powerLostSlam: 0,
+      weaponGained: 0,
     };
 
     this.spawnBlue(this.level.initialBlue, this.anchorX, this.anchorZ);
-    for (const group of this.level.mobGroups) {
-      this.spawnRedGroup(
-        group.cx,
-        group.cz,
-        group.count,
-        group.cols,
-        group.spacing,
-        group.activationRange,
-        false,
-      );
-    }
-    const fb = this.level.firstBoss;
-    const boss = this.spawnBoss(fb.x, fb.z, fb.hp, 1);
-    if (fb.escort > 0) {
-      this.spawnRedGroup(
-        boss.x,
-        boss.z + 1.5,
-        fb.escort,
-        7,
-        0.7,
-        this.config.red.activationRange,
-        true,
-      );
+    const seg0 = this.level.segments[0];
+    if (seg0) {
+      this.loadSegmentContent(seg0);
+      this.spawnBoss(seg0.boss.x, seg0.boss.z, seg0.boss.hp, seg0.index, seg0.slamDamage);
+      if (seg0.boss.escort > 0) {
+        this.spawnRedGroup(
+          seg0.boss.x,
+          seg0.boss.z + 1.5,
+          seg0.boss.escort,
+          8,
+          0.7,
+          this.config.red.activationRange,
+          true,
+        );
+      }
     }
   }
 
+  loadSegmentContent(seg: (typeof this.level.segments)[number]): void {
+    for (const g of seg.gates) {
+      this.gates.push({ ...g, id: this.nextGateId++, alive: true });
+    }
+    for (const p of seg.pillars) {
+      this.pillars.push({ ...p, id: this.nextPillarId++, maxHp: p.hp, alive: true });
+    }
+    for (const m of seg.mobs) {
+      this.spawnRedGroup(
+        m.cx,
+        m.cz,
+        m.budget ?? m.count,
+        m.cols,
+        m.spacing,
+        m.activationRange,
+        false,
+      );
+    }
+    this.events.push({ type: 'segmentStart', segment: seg.index });
+  }
+
+  clearReds(): void {
+    this.redCount = 0;
+  }
+
   spawnBlue(n: number, originX = this.anchorX, originZ = this.anchorZ): number {
-    const cap = Math.max(0, Math.min(n, this.config.limits.blue - this.blueCount));
+    const maxCap = Math.min(this.bx.length, this.config.limits.blueSlotCap);
+    const cap = Math.max(0, Math.min(Math.floor(n), maxCap - this.blueCount));
     for (let k = 0; k < cap; k++) {
       const i = this.blueCount++;
       this.bx[i] = originX + (this.rng() - 0.5) * 1.4;
       this.bz[i] = originZ + (this.rng() - 0.5) * 1.4;
       this.bcool[i] = this.rng() * this.config.archer.fireInterval;
+      this.btier[i] = 1;
+      this.bhp[i] = this.config.archer.hp;
+      this.bmelee[i] = 0;
     }
     if (this.blueCount > this.stats.peakBlue) this.stats.peakBlue = this.blueCount;
     return cap;
@@ -181,14 +221,16 @@ export class World {
     const safeCols = Math.max(1, cols);
     const rows = Math.max(1, Math.ceil(count / safeCols));
     for (let k = 0; k < count; k++) {
-      if (this.redCount >= this.config.limits.red) break;
+      if (this.redCount >= this.rx.length) break;
       const r = Math.floor(k / safeCols);
       const c = k % safeCols;
       const i = this.redCount++;
       this.rx[i] = cx + (c - (safeCols - 1) / 2) * spacing;
       this.rz[i] = cz + (r - (rows - 1) / 2) * spacing;
       this.rcool[i] = this.config.red.firstHitDelay;
-      this.rhp[i] = this.config.red.hp;
+      this.rhp[i] = this.config.red.baseHp;
+      this.rmaxhp[i] = this.config.red.baseHp;
+      this.rtier[i] = 1;
       this.ruid[i] = this.nextRedUid++;
       this.rengaged[i] = engaged ? 1 : 0;
       this.rhomeZ[i] = cz;
@@ -198,7 +240,13 @@ export class World {
     }
   }
 
-  spawnBoss(x: number, z: number, hp: number, wave: number): BossState {
+  spawnBoss(
+    x: number,
+    z: number,
+    hp: number,
+    wave: number,
+    slamDamage = this.config.boss.slamDamageBase,
+  ): BossState {
     const boss: BossState = {
       id: this.nextBossId++,
       x,
@@ -210,13 +258,26 @@ export class World {
       timer: 0,
       lockX: x,
       lockZ: z,
+      slamDamage,
     };
     this.bosses.push(boss);
     return boss;
   }
 
-  addGate(def: { x: number; z: number; op: GateOp; value: number; color: GateColor }): GateState {
-    const gate: GateState = { ...def, id: this.nextGateId++, alive: true };
+  addGate(def: {
+    x: number;
+    z: number;
+    op: GateOp;
+    value: number;
+    color: GateColor;
+    kind?: 'unit' | 'weapon';
+  }): GateState {
+    const gate: GateState = {
+      ...def,
+      kind: def.kind ?? 'unit',
+      id: this.nextGateId++,
+      alive: true,
+    };
     this.gates.push(gate);
     return gate;
   }
@@ -237,6 +298,9 @@ export class World {
         this.bx[write] = this.bx[read];
         this.bz[write] = this.bz[read];
         this.bcool[write] = this.bcool[read];
+        this.btier[write] = this.btier[read];
+        this.bhp[write] = this.bhp[read];
+        this.bmelee[write] = this.bmelee[read];
       }
       write++;
     }
@@ -247,15 +311,14 @@ export class World {
   compactReds(dead: Uint8Array): void {
     let write = 0;
     for (let read = 0; read < this.redCount; read++) {
-      if (dead[read]) {
-        this.redReservations.delete(this.ruid[read]);
-        continue;
-      }
+      if (dead[read]) continue;
       if (write !== read) {
         this.rx[write] = this.rx[read];
         this.rz[write] = this.rz[read];
         this.rcool[write] = this.rcool[read];
         this.rhp[write] = this.rhp[read];
+        this.rmaxhp[write] = this.rmaxhp[read];
+        this.rtier[write] = this.rtier[read];
         this.ruid[write] = this.ruid[read];
         this.rengaged[write] = this.rengaged[read];
         this.rhomeZ[write] = this.rhomeZ[read];
@@ -271,30 +334,18 @@ export class World {
   compactArrows(deadArrow: Uint8Array): void {
     let write = 0;
     for (let read = 0; read < this.arrowCount; read++) {
-      if (deadArrow[read]) {
-        const uid = this.aresUid[read];
-        if (uid >= 0) this.releaseRedReservation(uid);
-        continue;
-      }
+      if (deadArrow[read]) continue;
       if (write !== read) {
         this.ax[write] = this.ax[read];
         this.az[write] = this.az[read];
         this.vx[write] = this.vx[read];
         this.vz[write] = this.vz[read];
         this.age[write] = this.age[read];
-        this.aresUid[write] = this.aresUid[read];
+        this.admg[write] = this.admg[read];
       }
       write++;
     }
     this.arrowCount = write;
-  }
-
-  releaseRedReservation(uid: number): void {
-    const cur = this.redReservations.get(uid);
-    if (cur === undefined) return;
-    const next = cur - this.config.archer.damage;
-    if (next <= 0) this.redReservations.delete(uid);
-    else this.redReservations.set(uid, next);
   }
 
   recordDamage(amount: number): void {
@@ -332,7 +383,6 @@ export class World {
     updateGates(this);
     updateCombat(dt, this);
     if (this.blueCount > 0) updateBosses(dt, this);
-    if (this.blueCount > 0) updateWaves(dt, this);
 
     this.flushTickDamage();
 

@@ -60,16 +60,13 @@ export function updateMovement(dt: number, input: InputCommand, world: World): v
   if (world.config.controls.autoAdvance) dz += world.config.controls.autoAdvanceSpeed * dt;
 
   const b = world.level.bounds;
+  const minZ = -1e9;
+  const maxZ = 1e9;
   let ax = Math.min(Math.max(world.anchorX + dx, b.minX), b.maxX);
-  let az = Math.min(Math.max(world.anchorZ + dz, b.minZ), b.maxAnchorZ);
-  const pushedAnchor = pushOutOfAlivePillars(
-    ax,
-    az,
-    world.config.collision.anchorRadius,
-    world.pillars,
-  );
+  let az = Math.min(Math.max(world.anchorZ + dz, minZ), maxZ);
+  const pushedAnchor = pushOutOfAlivePillars(ax, az, 1, world.pillars);
   ax = Math.min(Math.max(pushedAnchor.x, b.minX), b.maxX);
-  az = Math.min(Math.max(pushedAnchor.z, b.minZ), b.maxAnchorZ);
+  az = Math.min(Math.max(pushedAnchor.z, minZ), maxZ);
   world.anchorX = ax;
   world.anchorZ = az;
 
@@ -96,6 +93,6 @@ export function updateMovement(dt: number, input: InputCommand, world: World): v
     }
     const pushed = pushOutOfAlivePillars(nx, nz, sr, world.pillars);
     world.bx[i] = Math.min(Math.max(pushed.x, b.minX - 0.5), b.maxX + 0.5);
-    world.bz[i] = Math.min(Math.max(pushed.z, b.minZ - 0.5), b.maxAnchorZ + 5);
+    world.bz[i] = Math.max(pushed.z, -1e9);
   }
 }
