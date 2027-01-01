@@ -1,14 +1,22 @@
 import * as THREE from 'three';
 import { BALANCE } from '../config/balance';
 import { gateLabel } from '../sim/systems/gates';
-import type { GateState, SimEvent } from '../sim/types';
+import {
+  type GateState,
+  PROJECTILE_FROM_CODE,
+  RED_KIND,
+  type RedKindCode,
+  type SimEvent,
+} from '../sim/types';
 import type { World } from '../sim/world';
 import {
   type BossRig,
   blueTierColor,
   createBossRig,
+  createRedSoldierGeometry,
   createSoldierGeometry,
   FACTION_COLORS,
+  projectileColor,
   redTierColor,
   tierVisualScale,
 } from './geometryFactory';
@@ -42,7 +50,8 @@ export class GameRenderer {
   private readonly tmpVec = new THREE.Vector3();
 
   private readonly blueMesh: THREE.InstancedMesh;
-  private readonly redMesh: THREE.InstancedMesh;
+  private readonly redMeshes: THREE.InstancedMesh[] = [];
+  private readonly enemyShotMesh: THREE.InstancedMesh;
   private readonly arrowMesh: THREE.InstancedMesh;
   private readonly particleMesh: THREE.InstancedMesh;
 
@@ -172,17 +181,32 @@ export class GameRenderer {
       new THREE.MeshLambertMaterial({ color: 0xffffff }),
       BALANCE.limits.blueSlotCap,
     );
-    this.redMesh = new THREE.InstancedMesh(
-      createSoldierGeometry('red'),
-      new THREE.MeshLambertMaterial({ color: 0xffffff }),
-      BALANCE.limits.redSlotCap,
-    );
-    for (const m of [this.blueMesh, this.redMesh]) {
-      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      m.frustumCulled = false;
-      m.count = 0;
-      this.scene.add(m);
+    for (const rk of [RED_KIND.melee, RED_KIND.shield, RED_KIND.rusher, RED_KIND.thrower]) {
+      const mesh = new THREE.InstancedMesh(
+        createRedSoldierGeometry(rk as RedKindCode),
+        new THREE.MeshLambertMaterial({ color: 0xffffff }),
+        BALANCE.limits.redSlotCap,
+      );
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      this.scene.add(mesh);
+      this.redMeshes.push(mesh);
     }
+    this.blueMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.blueMesh.frustumCulled = false;
+    this.blueMesh.count = 0;
+    this.scene.add(this.blueMesh);
+
+    this.enemyShotMesh = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.16, 0.16, 0.9),
+      new THREE.MeshBasicMaterial({ color: 0xff2e1a }),
+      BALANCE.limits.maxEnemyShots,
+    );
+    this.enemyShotMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.enemyShotMesh.frustumCulled = false;
+    this.enemyShotMesh.count = 0;
+    this.scene.add(this.enemyShotMesh);
 
     this.arrowMesh = new THREE.InstancedMesh(
       new THREE.BoxGeometry(0.07, 0.07, 1.15),
@@ -398,6 +422,12 @@ export class GameRenderer {
         this.spawnBurst(ev.x, 0.3, ev.z, 55, 0xc4bfb4, 10, 0.8, 1.3);
         this.spawnBurst(ev.x, 0.5, ev.z, 25, 0xf2efe8, 7, 0.55, 1.5);
         this.spawnRing(ev.x, ev.z, 0x8f8a80, ev.radius * 1.15, 0.42, 0.8);
+      } else if (ev.type === 'arrowHit') {
+        this.spawnBurst(ev.x, 0.5, ev.z, 3, projectileColor(ev.kind, 1), 3.0, 0.18);
+      } else if (ev.type === 'meteorBurst') {
+        this.spawnBurst(ev.x, 0.5, ev.z, 26, 0xff6a2a, 8, 0.6);
+        this.spawnRing(ev.x, ev.z, 0xff6a2a, ev.radius * 1.2, 0.35);
+        this.shake = Math.max(this.shake, 0.18);
       } else if (ev.type === 'bossDie') {
         const slot = this.corpses[this.corpseCursor];
         this.corpseCursor = (this.corpseCursor + 1) % CORPSE_POOL_SIZE;
@@ -458,7 +488,13 @@ export class GameRenderer {
         const group = new THREE.Group();
         const hex =
           g.kind === 'weapon'
-            ? 0x12b5a5
+            ? g.projectileKind === 'fire'
+              ? 0xf05a28
+              : g.projectileKind === 'ice'
+                ? 0x27b8f0
+                : g.projectileKind === 'pierce'
+                  ? 0x8b46d9
+                  : 0x12b5a5
             : g.op === 'mul'
               ? FACTION_COLORS.gateYellow
               : g.color === 'red'
@@ -651,9 +687,16 @@ export class GameRenderer {
     this.blueMesh.instanceMatrix.needsUpdate = true;
     if (this.blueMesh.instanceColor) this.blueMesh.instanceColor.needsUpdate = true;
 
-    this.redMesh.count = world.redCount;
+    for (const m of this.redMeshes) m.count = 0;
     for (let i = 0; i < world.redCount; i++) {
       const tier = world.rtier[i] || 1;
+      const rk = Math.min(this.redMeshes.length - 1, Math.max(0, world.rkind[i] || 0));
+      const targetMesh = this.redMeshes[rk];
+      const slot = targetMesh.count++;
+      if (slot >= targetMesh.instanceMatrix.count) {
+        targetMesh.count--;
+        continue;
+      }
       this.dummy.position.set(
         world.rx[i],
         Math.abs(Math.sin(this.elapsed * 10 + i * 2.1)) * 0.05,
@@ -662,21 +705,46 @@ export class GameRenderer {
       this.dummy.rotation.set(0, Math.PI, 0);
       this.dummy.scale.setScalar(tierVisualScale(tier));
       this.dummy.updateMatrix();
-      this.redMesh.setMatrixAt(i, this.dummy.matrix);
-      this.redMesh.setColorAt(i, tmpCol.setHex(redTierColor(tier)));
+      targetMesh.setMatrixAt(slot, this.dummy.matrix);
+      targetMesh.setColorAt(
+        slot,
+        tmpCol.setHex(world.rslow[i] > 0 ? 0x7fe8ff : redTierColor(tier)),
+      );
     }
-    this.redMesh.instanceMatrix.needsUpdate = true;
-    if (this.redMesh.instanceColor) this.redMesh.instanceColor.needsUpdate = true;
+    for (const m of this.redMeshes) {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+
+    this.enemyShotMesh.count = Math.min(
+      world.enemyShotCount,
+      this.enemyShotMesh.instanceMatrix.count,
+    );
+    for (let i = 0; i < this.enemyShotMesh.count; i++) {
+      this.dummy.position.set(world.ex[i], 0.55, world.ez[i]);
+      this.dummy.rotation.set(0, Math.atan2(world.evx[i], world.evz[i]), 0);
+      this.dummy.scale.set(1, 1, 1);
+      this.dummy.updateMatrix();
+      this.enemyShotMesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.enemyShotMesh.instanceMatrix.needsUpdate = true;
 
     this.arrowMesh.count = world.arrowCount;
     for (let i = 0; i < world.arrowCount; i++) {
+      const kind = PROJECTILE_FROM_CODE[world.akind[i]] ?? 'arrow';
+      const tier = world.atier[i] || 1;
       this.dummy.position.set(world.ax[i], 0.5, world.az[i]);
       this.dummy.rotation.set(0, Math.atan2(world.vx[i], world.vz[i]), 0);
-      this.dummy.scale.set(1, 1, 1);
+      const wScale =
+        (1 + 0.08 * (tier - 1)) * (kind === 'pierce' ? 1.5 : kind === 'fire' ? 1.2 : 1);
+      const lScale = 1 + 0.12 * (tier - 1) + (kind === 'pierce' ? 0.5 : 0);
+      this.dummy.scale.set(wScale, wScale, lScale);
       this.dummy.updateMatrix();
       this.arrowMesh.setMatrixAt(i, this.dummy.matrix);
+      this.arrowMesh.setColorAt(i, tmpCol.setHex(projectileColor(kind, tier)));
     }
     this.arrowMesh.instanceMatrix.needsUpdate = true;
+    if (this.arrowMesh.instanceColor) this.arrowMesh.instanceColor.needsUpdate = true;
 
     this.syncGates(world);
     this.syncPillars(world, dt);
@@ -808,6 +876,8 @@ export class GameRenderer {
     this.burnHazardMesh.count = 0;
     this.freezeHazardMesh.count = 0;
     this.meteorHazardMesh.count = 0;
+    for (const m of this.redMeshes) m.count = 0;
+    this.enemyShotMesh.count = 0;
     for (const r of this.rings) {
       r.active = false;
       r.mesh.visible = false;

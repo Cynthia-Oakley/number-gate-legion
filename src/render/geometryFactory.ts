@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { BossKind } from '../sim/types';
+import { type BossKind, type ProjectileKind, RED_KIND, type RedKindCode } from '../sim/types';
 
 export const FACTION_COLORS = {
   blue: 0x1e88ff,
@@ -155,4 +155,49 @@ export function createBossRig(kind: BossKind = 'hammer'): BossRig {
 
   group.scale.setScalar(1.3);
   return { group, hammerPivot, bodyMaterials: [robeMat, trimMat, hammerHeadMat], kind };
+}
+
+export function projectileColor(kind: ProjectileKind, tier: number): number {
+  const baseHex =
+    kind === 'fire'
+      ? 0xff6426
+      : kind === 'ice'
+        ? 0x4de3ff
+        : kind === 'pierce'
+          ? 0xb866ff
+          : 0x8fd8ff;
+  const topHex =
+    kind === 'fire'
+      ? 0xffe08a
+      : kind === 'ice'
+        ? 0xe4ffff
+        : kind === 'pierce'
+          ? 0xf4d6ff
+          : 0xfff0a8;
+  const c = new THREE.Color(baseHex);
+  const target = new THREE.Color(topHex);
+  const ratio = Math.min(0.8, Math.max(0, (tier - 1) * 0.16));
+  c.lerp(target, ratio);
+  return c.getHex();
+}
+
+export function createRedSoldierGeometry(kind: RedKindCode = RED_KIND.melee): THREE.BufferGeometry {
+  if (kind === RED_KIND.melee) return createSoldierGeometry('red');
+  const body = new THREE.BoxGeometry(0.38, 0.46, 0.26).translate(0, 0.23, 0);
+  const head = new THREE.SphereGeometry(0.155, 8, 6).translate(0, 0.62, 0);
+  if (kind === RED_KIND.shield) {
+    const hat = new THREE.CylinderGeometry(0.18, 0.2, 0.12, 8).translate(0, 0.8, 0);
+    const shield = new THREE.BoxGeometry(0.68, 0.78, 0.1).translate(0, 0.42, 0.25);
+    return mergeParts([body, head, hat, shield]);
+  }
+  if (kind === RED_KIND.rusher) {
+    const hat = new THREE.ConeGeometry(0.2, 0.32, 6).translate(0, 0.92, 0);
+    const lance = new THREE.ConeGeometry(0.1, 0.65, 6)
+      .rotateX(Math.PI / 2)
+      .translate(0.2, 0.5, 0.38);
+    return mergeParts([body, head, hat, lance]);
+  }
+  const hat = new THREE.CylinderGeometry(0.24, 0.16, 0.18, 8).translate(0, 0.84, 0);
+  const spear = new THREE.BoxGeometry(0.05, 1.0, 0.05).rotateX(-0.35).translate(0.26, 0.68, 0.12);
+  return mergeParts([body, head, hat, spear]);
 }

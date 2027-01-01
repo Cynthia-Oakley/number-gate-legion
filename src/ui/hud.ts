@@ -1,6 +1,6 @@
 import { BALANCE } from '../config/balance';
 import type { World } from '../sim/world';
-import { formatPower } from './format';
+import { formatPower, projectileShortName } from './format';
 
 export interface HudCallbacks {
   onStart: () => void;
@@ -113,7 +113,8 @@ export class Hud {
     const entries: Array<[string, string, string?]> = [
       ['gateGain', '吃门累计增兵', '+'],
       ['meleeLost', '近战阵亡', '-'],
-      ['slamLost', '锤击阵亡', '-'],
+      ['slamLost', '锤击/冲撞损失', '-'],
+      ['hazardLost', '火冰落石飞矛损失', '-'],
       ['redKilled', '击杀红兵', ''],
       ['fps', '帧率 FPS', ''],
     ];
@@ -268,7 +269,7 @@ export class Hud {
     const waveText = `第 ${world.levelNumber} 关 · 段 ${world.currentSegment}/${world.level.segments.length}`;
     this.waveEl.textContent =
       world.segmentPhase === 'intermission' ? `${waveText} · 整备中` : waveText;
-    this.peakEl.textContent = `模型 ${world.blueCount}/${world.config.limits.blueSlotCap} · 武器 Lv.${world.weaponLevel}`;
+    this.peakEl.textContent = `模型 ${world.blueCount}/${world.config.limits.blueSlotCap} · ${projectileShortName(world.weaponKind)} Lv.${world.weaponLevel}`;
 
     this.theoryEl.textContent = `${world.getTheoreticalDps().toFixed(1)} DPS`;
     this.dpsEl.textContent = world.getRecentDps().toFixed(1);
@@ -290,6 +291,7 @@ export class Hud {
       this.detailEls.gateGain.textContent = `+${formatPower(world.stats.gateGain)}`;
       this.detailEls.meleeLost.textContent = `-${formatPower(world.stats.powerLostMelee)}`;
       this.detailEls.slamLost.textContent = `-${formatPower(world.stats.powerLostSlam)}`;
+      this.detailEls.hazardLost.textContent = `-${formatPower(world.stats.hazardLostPower)}`;
       this.detailEls.redKilled.textContent = String(world.stats.redKilled);
       this.detailEls.fps.textContent = fps.toFixed(0);
     }

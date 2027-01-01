@@ -2,7 +2,13 @@ import type { BalanceConfig } from '../../config/balance';
 import { pushCircleOutOfAabb, segmentAabbT, segmentCircleT } from '../geometry';
 import { hash01 } from '../rng';
 import type { BossState, PillarState } from '../types';
-import { RED_KIND, type RedKindCode } from '../types';
+import {
+  PROJECTILE_CODE,
+  PROJECTILE_FROM_CODE,
+  type ProjectileKind,
+  RED_KIND,
+  type RedKindCode,
+} from '../types';
 import type { World } from '../world';
 import { spawnEnemyShot } from './enemyShots';
 import { isPointInHazard } from './hazards';
@@ -38,6 +44,10 @@ export function updateBlueShooting(dt: number, world: World): void {
   const interval = cfg.archer.fireInterval;
   const streams = weaponStreamCount(world.weaponLevel, cfg);
   const weaponMul = cfg.weapon.damageMul ** world.weaponLevel;
+  const kindMul = cfg.weaponKinds[world.weaponKind].damageMul;
+  const kindCode = PROJECTILE_CODE[world.weaponKind];
+  const pierceExtra =
+    world.weaponKind === 'pierce' ? Math.max(0, cfg.weaponKinds.pierce.pierceMaxTargets - 1) : 0;
   const spacing = cfg.weapon.streamSpacing;
   for (let i = 0; i < world.blueCount; i++) {
     const inIce = isPointInHazard(world, world.bx[i], world.bz[i], 'freeze');
@@ -45,7 +55,7 @@ export function updateBlueShooting(dt: number, world: World): void {
     if (world.bcool[i] > 0) continue;
     world.bcool[i] = interval;
     const tierFactor = cfg.tier.mergeK ** (Math.max(1, world.btier[i] || 1) - 1);
-    const dmg = cfg.archer.damage * tierFactor * weaponMul;
+    const dmg = cfg.archer.damage * tierFactor * weaponMul * kindMul;
     for (let s = 0; s < streams; s++) {
       if (world.arrowCount >= cfg.arrow.maxActive || world.arrowCount >= world.ax.length) break;
       const k = world.arrowCount++;
@@ -55,6 +65,9 @@ export function updateBlueShooting(dt: number, world: World): void {
       world.vz[k] = cfg.arrow.speed;
       world.age[k] = 0;
       world.admg[k] = dmg;
+      world.akind[k] = kindCode;
+      world.atier[k] = world.btier[i] || 1;
+      world.apierce[k] = pierceExtra;
       shots++;
     }
   }
@@ -77,6 +90,15 @@ export function updateArrows(dt: number, world: World): void {
   deadRedScratch.fill(0, 0, world.redCount);
   const maxLife = world.config.archer.range / world.config.arrow.speed;
   const rHit = world.config.red.hitRadius;
+  const fireCfg = world.config.weaponKinds.fire;
+  const iceCfg = world.config.weaponKinds.ice;
+  let arrowHitCount = 0;
+
+  const emitArrowHit = (x: number, z: number, kind: ProjectileKind) => {
+    if (arrowHitCount >= 12) return;
+    arrowHitCount++;
+    world.events.push({ type: 'arrowHit', x, z, kind });
+  };
 
   for (let a = 0; a < world.arrowCount; a++) {
     const x0 = world.ax[a];
@@ -136,19 +158,48 @@ export function updateArrows(dt: number, world: World): void {
       const actual = Math.min(world.rhp[r], effDmg);
       world.rhp[r] -= effDmg;
       world.recordDamage(actual);
+      const rx = world.rx[r];
+      const rz = world.rz[r];
       if (world.rhp[r] <= 0 && !deadRedScratch[r]) {
         deadRedScratch[r] = 1;
         world.stats.redKilled++;
-        world.events.push({ type: 'mobDie', x: world.rx[r], z: world.rz[r], faction: 'red' });
+        world.events.push({ type: 'mobDie', x: rx, z: rz, faction: 'red' });
       }
-      deadArrowScratch[a] = 1;
+      const kindCode = world.akind[a];
+      if (kindCode === PROJECTILE_CODE.fire) {
+        const splashDmg = dmg * fireCfg.splashRatio;
+        const rSq = fireCfg.splashRadius * fireCfg.splashRadius;
+        for (let r2 = 0; r2 < world.redCount; r2++) {
+          if (r2 === r || deadRedScratch[r2] || world.rhp[r2] <= 0) continue;
+          const sx = world.rx[r2] - rx;
+          const sz = world.rz[r2] - rz;
+          if (sx * sx + sz * sz <= rSq) {
+            const sAct = Math.min(world.rhp[r2], splashDmg);
+            world.rhp[r2] -= splashDmg;
+            world.recordDamage(sAct);
+            if (world.rhp[r2] <= 0 && !deadRedScratch[r2]) {
+              deadRedScratch[r2] = 1;
+              world.stats.redKilled++;
+              world.events.push({
+                type: 'mobDie',
+                x: world.rx[r2],
+                z: world.rz[r2],
+                faction: 'red',
+              });
+            }
+          }
+        }
+      } else if (kindCode === PROJECTILE_CODE.ice) {
+        world.rslow[r] = iceCfg.slowDuration;
+      }
+      emitArrowHit(world.ax[a], world.az[a], PROJECTILE_FROM_CODE[kindCode] ?? 'arrow');
     } else if (hitKind === 2) {
       const boss = world.bosses[hitIndex];
       const actual = Math.min(boss.hp, dmg);
       boss.hp -= dmg;
       world.recordDamage(actual);
       world.stats.bossDamage += actual;
-      deadArrowScratch[a] = 1;
+      emitArrowHit(world.ax[a], world.az[a], PROJECTILE_FROM_CODE[world.akind[a]] ?? 'arrow');
     } else if (hitKind === 3) {
       const pillar = world.pillars[hitIndex];
       const actual = Math.min(pillar.hp, dmg);
@@ -160,9 +211,31 @@ export function updateArrows(dt: number, world: World): void {
         pillar.alive = false;
         world.events.push({ type: 'pillarBreak', pillarId: pillar.id, x: pillar.x, z: pillar.z });
       }
-      deadArrowScratch[a] = 1;
+      emitArrowHit(world.ax[a], world.az[a], PROJECTILE_FROM_CODE[world.akind[a]] ?? 'arrow');
     } else if (world.age[a] >= maxLife) {
       deadArrowScratch[a] = 1;
+      continue;
+    }
+
+    if (hitKind !== 0) {
+      // 穿透弹：剩余额外穿透次数 >0 时越过目标背面继续直飞，本 tick 不再求交
+      if (world.apierce[a] > 0) {
+        world.apierce[a]--;
+        const len = Math.hypot(world.vx[a], world.vz[a]) || 1;
+        const dirX = world.vx[a] / len;
+        const dirZ = world.vz[a] / len;
+        let passDist = rHit * 2 + 0.12;
+        if (hitKind === 3) {
+          passDist = world.pillars[hitIndex].depth + 0.3;
+        } else if (hitKind === 2) {
+          passDist = world.config.boss.bodyRadius * 2 + 0.12;
+        }
+        world.ax[a] += dirX * passDist;
+        world.az[a] += dirZ * passDist;
+        if (world.age[a] >= maxLife) deadArrowScratch[a] = 1;
+      } else {
+        deadArrowScratch[a] = 1;
+      }
     }
   }
 

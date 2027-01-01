@@ -1,3 +1,12 @@
+import type { ProjectileKind } from '../sim/types';
+
+export function projectileShortName(kind: ProjectileKind): string {
+  if (kind === 'fire') return '烈焰';
+  if (kind === 'ice') return '寒冰';
+  if (kind === 'pierce') return '穿透';
+  return '弓';
+}
+
 export function formatPower(n: number): string {
   if (!Number.isFinite(n)) return '—';
   const v = Math.max(0, n);

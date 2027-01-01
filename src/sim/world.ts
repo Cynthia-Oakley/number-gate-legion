@@ -311,6 +311,7 @@ export class World {
       (this.blueEquivalent *
         cfg.archer.damage *
         cfg.weapon.damageMul ** this.weaponLevel *
+        cfg.weaponKinds[this.weaponKind].damageMul *
         streams) /
       cfg.archer.fireInterval
     );
@@ -376,6 +377,7 @@ export class World {
     color: GateColor;
     kind?: 'unit' | 'weapon';
     groupId?: number;
+    projectileKind?: ProjectileKind;
   }): GateState {
     const gate: GateState = {
       ...def,

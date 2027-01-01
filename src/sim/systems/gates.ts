@@ -1,4 +1,4 @@
-import type { GateKind, GateOp } from '../types';
+import type { GateKind, GateOp, ProjectileKind } from '../types';
 import type { World } from '../world';
 import { addBluePower, blueEquivalent, multiplyBluePower } from './squad';
 
@@ -9,8 +9,19 @@ export function computeGateResult(count: number, op: GateOp, value: number): num
   return Math.max(1, Math.floor(raw));
 }
 
-export function gateLabel(g: { kind?: GateKind; op: GateOp; value: number }): string {
-  if (g.kind === 'weapon') return `武器+${g.value}`;
+export function gateLabel(g: {
+  kind?: GateKind;
+  op: GateOp;
+  value: number;
+  projectileKind?: ProjectileKind;
+}): string {
+  if (g.kind === 'weapon') {
+    const pk = g.projectileKind ?? 'arrow';
+    if (pk === 'fire') return `烈焰+${g.value}`;
+    if (pk === 'ice') return `寒冰+${g.value}`;
+    if (pk === 'pierce') return `穿透+${g.value}`;
+    return `弓+${g.value}`;
+  }
   if (g.op === 'mul') return `×${g.value}`;
   if (g.op === 'sub') return `-${g.value}`;
   return g.value >= 0 ? `+${g.value}` : `-${Math.abs(g.value)}`;
@@ -42,6 +53,7 @@ export function updateGates(world: World): void {
       const gain = Math.max(0, Math.floor(value));
       world.weaponLevel += gain;
       world.stats.weaponGained += gain;
+      if (g.projectileKind !== undefined) world.weaponKind = g.projectileKind;
     } else if (g.op === 'add') {
       if (value > 0) {
         addBluePower(world, Math.floor(value), g.x, g.z);
