@@ -151,7 +151,6 @@ describe('双 Boss 全部入列、延迟目标可打与真实击杀计数', () =
       gates: [],
       pillars: [],
       mobs: [],
-      boss: { x: 0, z: bossTriggerZ + 14, hp: 100, escort: 0 },
       slamDamage: 10,
       bosses: [
         { kind: 'hammer', x: 0, z: bossTriggerZ + 12, hp: 50, escort: 0, reinforceBudget: 0 },

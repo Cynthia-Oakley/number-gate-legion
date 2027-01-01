@@ -1,6 +1,12 @@
 import { BALANCE, type BalanceConfig } from '../config/balance';
 import { LEVEL_CURVE, type LevelConfig, type LevelCurveConfig } from '../config/levels';
-import { generateLevelConfig, initialBluePower, initialWeaponLevel, levelSeed } from './levelGen';
+import {
+  generateEndlessSegment,
+  generateLevelConfig,
+  initialBluePower,
+  initialWeaponLevel,
+  levelSeed,
+} from './levelGen';
 import { createRng } from './rng';
 import { updateBosses } from './systems/boss';
 import { updateCombat, weaponStreamCount } from './systems/combat';
@@ -30,6 +36,7 @@ import {
   RED_KIND,
   type RedKindCode,
   type RunMode,
+  type SegmentDef,
   type SimEvent,
 } from './types';
 
@@ -176,9 +183,24 @@ export class World {
       seedValue = optionsOrLevel.seed ?? levelSeed(levelNumber);
       seed = seedValue;
       config = optionsOrLevel.config ?? BALANCE;
-      levelCfg = optionsOrLevel.levelConfig
-        ? structuredClone(optionsOrLevel.levelConfig)
-        : generateLevelConfig(levelNumber, seedValue, curve);
+      if (optionsOrLevel.levelConfig) {
+        levelCfg = structuredClone(optionsOrLevel.levelConfig);
+      } else if (runMode === 'endless') {
+        levelCfg = {
+          name: '无尽模式',
+          themeId: 'endless',
+          themeName: '无尽远征',
+          initialBlue: initialBluePower(1, curve),
+          anchorStart: { x: 0, z: 2 },
+          bounds: { minX: -9, maxX: 9 },
+          segments: [
+            generateEndlessSegment(1, seedValue, curve, config),
+            generateEndlessSegment(2, seedValue, curve, config),
+          ],
+        };
+      } else {
+        levelCfg = generateLevelConfig(levelNumber, seedValue, curve);
+      }
       weaponLevel = initialWeaponLevel(levelNumber, curve);
       canonicalInitialPower = initialBluePower(levelNumber, curve);
     }
@@ -281,9 +303,24 @@ export class World {
         m.spacing,
         m.activationRange,
         false,
+        m.rkind ?? RED_KIND.melee,
       );
     }
     this.events.push({ type: 'segmentStart', segment: seg.index });
+  }
+
+  ensureSegmentPlan(index: number): SegmentDef | undefined {
+    if (!Number.isFinite(index) || index < 1) return undefined;
+    const idx = Math.floor(index);
+    if (this.runMode === 'endless') {
+      while (this.level.segments.length < idx) {
+        const nextIndex = this.level.segments.length + 1;
+        this.level.segments.push(
+          generateEndlessSegment(nextIndex, this.levelSeedValue, this.curve, this.config),
+        );
+      }
+    }
+    return this.level.segments[idx - 1];
   }
 
   clearReds(): void {

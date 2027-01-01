@@ -56,22 +56,23 @@ export interface BossSpawnDef {
 }
 
 export interface SegmentDef {
+  kind: SegmentKind;
   index: number;
   zStart: number;
+  endZ: number;
   bossTriggerZ: number;
   playerHoldZ: number;
   gates: GateDef[];
   pillars: PillarDef[];
   mobs: MobGroupDef[];
-  boss: { x: number; z: number; hp: number; escort: number; reinforceBudget?: number };
+  bosses: BossSpawnDef[];
   slamDamage: number;
-  bosses?: BossSpawnDef[];
-  kind?: SegmentKind;
-  endZ?: number;
 }
 
 export interface LevelConfig {
   name: string;
+  themeId?: string;
+  themeName?: string;
   initialBlue: number;
   anchorStart: { x: number; z: number };
   bounds: { minX: number; maxX: number };

@@ -1,10 +1,31 @@
-import type { LevelCurveConfig } from '../config/levels';
+import { BALANCE, type BalanceConfig } from '../config/balance';
+import { LEVEL_THEMES, type LevelCurveConfig, type LevelTheme } from '../config/levels';
 import { createRng } from './rng';
-import type { GateDef, LevelConfig, MobGroupDef, PillarDef, SegmentDef } from './types';
+import { redHpMul } from './systems/squad';
+import {
+  type BossKind,
+  type BossSpawnDef,
+  type GateDef,
+  type LevelConfig,
+  type MobGroupDef,
+  type PillarDef,
+  type ProjectileKind,
+  RED_KIND,
+  type RedKindCode,
+  type SegmentDef,
+  type SegmentKind,
+} from './types';
 
 export function levelSeed(level: number, baseSeed = 20270101): number {
   const safe = Math.max(1, Math.floor(Number.isFinite(level) ? level : 1));
   let h = (baseSeed ^ Math.imul(safe, 0x9e3779b1)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+export function hashCombine(a: number, b: number): number {
+  let h = (Math.imul(a >>> 0, 0x9e3779b1) ^ Math.imul(b >>> 0, 0x85ebca6b)) >>> 0;
   h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
   return (h ^ (h >>> 16)) >>> 0;
@@ -74,183 +95,448 @@ export function splitIntegerBudget(total: number, weights: number[]): number[] {
   return floors;
 }
 
+export function themeForLevel(level: number, themes: LevelTheme[] = LEVEL_THEMES): LevelTheme {
+  const lvl = Math.max(1, Math.floor(Number.isFinite(level) ? level : 1));
+  if (themes.length <= 1) return themes[0];
+  if (lvl <= 1) return themes[0];
+  return themes[1 + ((lvl - 2) % (themes.length - 1))];
+}
+
+export function pickWeightedKind<T extends string>(
+  weights: Record<T, number>,
+  rng: () => number,
+): T {
+  const entries = Object.entries(weights) as [T, number][];
+  const sum = entries.reduce((s, [, w]) => s + Math.max(0, w), 0);
+  if (entries.length === 0) throw new Error('pickWeightedKind: empty weights');
+  if (sum <= 0) return entries[0][0];
+  let r = rng() * sum;
+  for (const [k, w] of entries) {
+    r -= Math.max(0, w);
+    if (r < 0) return k;
+  }
+  return entries[entries.length - 1][0];
+}
+
+export function splitBossShares(total: number, count: number): number[] {
+  const t = Math.max(0, Math.floor(total));
+  const n = Math.max(1, Math.floor(count));
+  const base = Math.floor(t / n);
+  const rem = t - base * n;
+  return Array.from({ length: n }, (_, i) => base + (i < rem ? 1 : 0));
+}
+
+export function bossSpawnHp(
+  baseHp: number,
+  kindMul: number,
+  bossCount: number,
+  isElite: boolean,
+  curve: LevelCurveConfig,
+): number {
+  const dualMul = bossCount === 2 ? curve.dualBossHpMul : 1;
+  const eliteMul = isElite ? curve.eliteBossHpMul : 1;
+  return Math.max(1, Math.round(baseHp * kindMul * dualMul * eliteMul));
+}
+
+export interface SegmentBuildContext {
+  kind: SegmentKind;
+  index: number;
+  zStart: number;
+  length: number;
+  curve: LevelCurveConfig;
+  theme: LevelTheme;
+  rng: () => number;
+  baseHp: number;
+  baseRedBudget: number;
+  baseReinforce: number;
+  slamDamage: number;
+  addScale: number;
+  pillarScale: number;
+  forceSingleBoss: boolean;
+  singleChanceOverride?: number;
+  isIntro: boolean;
+  finale: 'hammer' | 'boss' | 'elite' | null;
+  idSalt: number;
+}
+
+export function buildSegmentContent(ctx: SegmentBuildContext): SegmentDef {
+  const { curve, theme, rng, kind, zStart, index } = ctx;
+  const bossTriggerZ = zStart + ctx.length - curve.bossEngageOffset;
+  const playerHoldZ = bossTriggerZ;
+  const endZ = bossTriggerZ;
+  const isBossSegment = kind === 'boss' || kind === 'elite';
+  const isElite = kind === 'elite';
+  const gates: GateDef[] = [];
+  const pillars: PillarDef[] = [];
+  const mobs: MobGroupDef[] = [];
+  let gateId = ctx.idSalt * 100000 + index * 200 + 1;
+  let pillarId = ctx.idSalt * 10000 + index * 50 + 1;
+  let mobId = ctx.idSalt * 10000 + index * 50 + 1;
+  const columns = curve.columnsX.length >= 2 ? curve.columnsX : [5.8, 0, -5.8];
+
+  const chainX = Math.min(Math.max(curve.microChainOffsetX, -7.5), 7.5);
+  for (let i = 0; i < curve.microGatesPerChain; i++) {
+    const gz = zStart + 16 + i * curve.microGateSpacing;
+    if (gz >= bossTriggerZ - 4) break;
+    gates.push({
+      id: gateId++,
+      x: chainX,
+      z: gz,
+      kind: 'unit',
+      op: 'add',
+      value: Math.max(1, Math.round(curve.microGateValue * ctx.addScale)),
+      color: 'blue',
+    });
+  }
+  pillars.push({
+    id: pillarId++,
+    x: chainX,
+    z: zStart + 10,
+    width: 3.4,
+    depth: 1.2,
+    hp: Math.max(1, Math.round(curve.pillarLowHp * ctx.pillarScale)),
+  });
+
+  const rightX = Math.min(Math.max(columns[columns.length - 1] ?? -5.8, -7.5), 7.5);
+  pillars.push({
+    id: pillarId++,
+    x: rightX,
+    z: zStart + 10,
+    width: 4.4,
+    depth: 1.2,
+    hp: Math.max(1, Math.round(curve.pillarHighHp * ctx.pillarScale)),
+  });
+  gates.push({
+    id: gateId++,
+    x: rightX,
+    z: zStart + 22,
+    kind: 'unit',
+    op: 'mul',
+    value: curve.gateMulPool[0] ?? 2,
+    color: 'yellow',
+  });
+
+  const baseRows =
+    kind === 'ambush' ? Math.max(1, curve.choiceRowsPerSegment - 1) : curve.choiceRowsPerSegment;
+  const rowCount = kind === 'supply' ? baseRows + 1 : baseRows;
+  const rowStart = kind === 'supply' ? curve.choiceRowStartOffset - 6 : curve.choiceRowStartOffset;
+  const rowSpacing = kind === 'supply' ? 10 : curve.choiceRowSpacing;
+  const mulChance = kind === 'supply' ? Math.min(0.7, theme.mulChance + 0.15) : theme.mulChance;
+  for (let r = 0; r < rowCount; r++) {
+    const gz = zStart + rowStart + r * rowSpacing;
+    if (gz >= bossTriggerZ - 5) break;
+    const groupId = ctx.idSalt * 1000000 + index * 1000 + r * 10 + 1;
+    const hasMul = rng() < mulChance;
+    const mulCol = hasMul ? Math.floor(rng() * columns.length) : -1;
+    for (let c = 0; c < columns.length; c++) {
+      const gx = columns[c];
+      if (c === mulCol) {
+        const mulVal = curve.gateMulPool[Math.floor(rng() * curve.gateMulPool.length)] ?? 2;
+        gates.push({
+          id: gateId++,
+          x: gx,
+          z: gz,
+          kind: 'unit',
+          op: 'mul',
+          value: mulVal,
+          color: 'yellow',
+          groupId,
+        });
+      } else {
+        const baseVal = curve.gateAddPool[Math.floor(rng() * curve.gateAddPool.length)] ?? 5;
+        gates.push({
+          id: gateId++,
+          x: gx,
+          z: gz,
+          kind: 'unit',
+          op: 'add',
+          value: Math.max(1, Math.round(baseVal * ctx.addScale)),
+          color: 'blue',
+          groupId,
+        });
+      }
+    }
+  }
+
+  const weaponSlots = [
+    { x: 2.4, zOff: curve.choiceRowStartOffset - 5 },
+    { x: -2.4, zOff: curve.choiceRowStartOffset + 5 },
+    { x: 0, zOff: curve.choiceRowStartOffset + curve.choiceRowSpacing * 2 - 5 },
+    { x: 3.8, zOff: curve.choiceRowStartOffset + 8 },
+    { x: -3.8, zOff: curve.choiceRowStartOffset - 10 },
+  ];
+  const weaponCount = Math.min(
+    weaponSlots.length,
+    curve.weaponGatesPerSegment + (kind === 'supply' ? 2 : 0),
+  );
+  for (let w = 0; w < weaponCount; w++) {
+    const gz = zStart + weaponSlots[w].zOff;
+    if (gz >= bossTriggerZ - 5 || gz <= zStart + 8) continue;
+    const pkind: ProjectileKind =
+      theme.weaponKinds[Math.floor(rng() * theme.weaponKinds.length)] ??
+      theme.weaponKinds[0] ??
+      'arrow';
+    gates.push({
+      id: gateId++,
+      x: weaponSlots[w].x,
+      z: gz,
+      kind: 'weapon',
+      op: 'add',
+      value: curve.weaponGateValue,
+      color: 'blue',
+      projectileKind: pkind,
+    });
+  }
+
+  const totalRedBudget = Math.max(1, Math.round(ctx.baseRedBudget));
+  const escortTotal = isBossSegment
+    ? Math.min(
+        totalRedBudget,
+        Math.round(
+          totalRedBudget * curve.bossEscortShare * (isElite ? curve.eliteReinforceMul : 1),
+        ),
+      )
+    : 0;
+  const mobTotal = isBossSegment
+    ? totalRedBudget - escortTotal
+    : kind === 'supply'
+      ? Math.round(totalRedBudget * curve.supplyMobScale)
+      : Math.max(1, Math.round(totalRedBudget * curve.ambushMobMul));
+
+  const mobSpots = [
+    { cx: -2.6, czOff: 32 },
+    { cx: 2.6, czOff: 70 },
+    { cx: 0, czOff: 42 },
+    { cx: -4.2, czOff: 56 },
+  ];
+  if (kind === 'supply') {
+    if (mobTotal > 0) {
+      mobs.push({
+        id: mobId++,
+        cx: 0,
+        cz: zStart + 50,
+        count: mobTotal,
+        budget: mobTotal,
+        cols: 6,
+        spacing: 0.65,
+        activationRange: 24,
+        rkind: RED_KIND.melee,
+      });
+    }
+  } else {
+    const weights = [
+      theme.redKindWeights.shield,
+      theme.redKindWeights.rusher,
+      theme.redKindWeights.thrower,
+      theme.redKindWeights.melee,
+    ];
+    const shares = splitIntegerBudget(mobTotal, weights);
+    const kinds: RedKindCode[] = [
+      RED_KIND.shield,
+      RED_KIND.rusher,
+      RED_KIND.thrower,
+      RED_KIND.melee,
+    ];
+    let alignedSum = 0;
+    const aligned = shares.map((b, i) => {
+      if (kinds[i] === RED_KIND.melee) return b;
+      const hpMul = Math.max(1, Math.round(redHpMul(kinds[i], BALANCE)));
+      const a = b - (b % hpMul);
+      alignedSum += a;
+      return a;
+    });
+    aligned[3] = Math.max(0, mobTotal - alignedSum);
+    for (let i = 0; i < kinds.length; i++) {
+      if (aligned[i] <= 0) continue;
+      const pos = mobSpots[i % mobSpots.length];
+      const cz = Math.min(zStart + mobSpots[i % mobSpots.length].czOff, bossTriggerZ - 14);
+      mobs.push({
+        id: mobId++,
+        cx: pos.cx,
+        cz,
+        count: aligned[i],
+        budget: aligned[i],
+        cols: 6,
+        spacing: 0.65,
+        activationRange: 24,
+        rkind: kinds[i],
+      });
+    }
+  }
+
+  let bosses: BossSpawnDef[] = [];
+  if (isBossSegment) {
+    let bossCount = ctx.forceSingleBoss || ctx.isIntro ? 1 : 0;
+    if (bossCount === 0) {
+      const sc = ctx.singleChanceOverride ?? theme.singleBossChance;
+      bossCount = rng() < sc ? 1 : 2;
+    }
+    if (ctx.finale === 'elite' && !ctx.isIntro) bossCount = 2;
+    const picked: BossKind[] = [];
+    for (let i = 0; i < bossCount; i++) {
+      if (ctx.isIntro || (ctx.finale === 'hammer' && i === 0)) {
+        picked.push('hammer');
+        continue;
+      }
+      if (i === 0) {
+        picked.push(pickWeightedKind(theme.bossWeights, rng));
+      } else {
+        const secondWeights = { ...theme.bossWeights };
+        for (const k of Object.keys(secondWeights) as BossKind[]) {
+          secondWeights[k] =
+            theme.bossWeights[k] * (picked.includes(k) ? 1 : theme.distinctKindBias);
+        }
+        picked.push(pickWeightedKind(secondWeights, rng));
+      }
+    }
+    const reinforceTotal = Math.round(ctx.baseReinforce * (isElite ? curve.eliteReinforceMul : 1));
+    const escortShares = splitBossShares(escortTotal, bossCount);
+    const reinforceShares = splitBossShares(reinforceTotal, bossCount);
+    const baseHp = ctx.baseHp;
+    bosses = picked.map((bkind, i) => ({
+      kind: bkind,
+      x: bossCount === 1 ? 0 : i === 0 ? 3.2 : -3.2,
+      z: bossTriggerZ + curve.bossStandoffSpawnDist + (i === 1 ? 2 : 0),
+      hp: bossSpawnHp(baseHp, curve.bossKindHpMul[bkind] ?? 1, bossCount, isElite, curve),
+      escort: escortShares[i] ?? 0,
+      reinforceBudget: reinforceShares[i] ?? 0,
+      ...(i > 0 ? { initialDelay: curve.secondBossDelay } : {}),
+    }));
+  }
+
+  return {
+    kind,
+    index,
+    zStart,
+    endZ,
+    bossTriggerZ,
+    playerHoldZ,
+    gates,
+    pillars,
+    mobs,
+    bosses,
+    slamDamage: Math.max(1, Math.round(ctx.slamDamage)),
+  };
+}
+
+function pickLevelSegmentKind(
+  theme: LevelTheme,
+  s: number,
+  segCount: number,
+  rng: () => number,
+): SegmentKind {
+  if (s === segCount) return theme.id === 'duo' ? 'elite' : 'boss';
+  return pickWeightedKind(theme.segmentWeights, rng);
+}
+
 export function generateLevelConfig(
   level: number,
   seed: number,
   curve: LevelCurveConfig,
 ): LevelConfig {
-  const lvl = Math.max(1, Math.floor(level));
-  const rng = createRng(seed);
+  const lvl = Math.max(1, Math.floor(Number.isFinite(level) ? level : 1));
+  const theme = themeForLevel(lvl);
+  const rng = createRng(hashCombine(seed, 0xa11ce));
   const segments: SegmentDef[] = [];
-  let gateId = 1;
-  let pillarId = 1;
-  let mobId = 1;
-  const columns = curve.columnsX.length >= 2 ? curve.columnsX : [5.8, 0, -5.8];
-  const segCount = Math.max(1, Math.floor(curve.segmentsPerLevel));
+  const segCount = Math.max(
+    theme.minSegments,
+    theme.minSegments + Math.floor(rng() * (theme.maxSegments - theme.minSegments + 1)),
+  );
 
   for (let s = 1; s <= segCount; s++) {
-    const zStart = (s - 1) * curve.segmentLength;
-    const bossTriggerZ = zStart + curve.segmentLength - curve.bossEngageOffset;
-    const playerHoldZ = bossTriggerZ;
-    const addScale = gateAddScale(lvl, s, curve);
-    const gates: GateDef[] = [];
-    const pillars: PillarDef[] = [];
-    const mobs: MobGroupDef[] = [];
-
-    // 左路（世界 +X）微门链：不设 groupId 可连续扫吃，链前低血小石柱
-    const chainX = Math.min(Math.max(curve.microChainOffsetX, -7.5), 7.5);
-    for (let i = 0; i < curve.microGatesPerChain; i++) {
-      const gz = zStart + 16 + i * curve.microGateSpacing;
-      if (gz >= bossTriggerZ - 4) break;
-      gates.push({
-        id: gateId++,
-        x: chainX,
-        z: gz,
-        kind: 'unit',
-        op: 'add',
-        value: Math.max(1, Math.round(curve.microGateValue * addScale)),
-        color: 'blue',
-      });
-    }
-    const pillarLevelMul = curve.levelGrowth ** (lvl - 1);
-    pillars.push({
-      id: pillarId++,
-      x: chainX,
-      z: zStart + 10,
-      width: 3.4,
-      depth: 1.2,
-      hp: Math.max(1, Math.round(curve.pillarLowHp * pillarLevelMul)),
-    });
-
-    // 右路（世界 -X）高血 799 型石柱与高回报门（第 1 关严格为 3 / 799，高关卡按公共因子缩放）
-    const rightX = Math.min(Math.max(columns[columns.length - 1] ?? -5.8, -7.5), 7.5);
-    pillars.push({
-      id: pillarId++,
-      x: rightX,
-      z: zStart + 10,
-      width: 4.4,
-      depth: 1.2,
-      hp: Math.max(1, Math.round(curve.pillarHighHp * pillarLevelMul)),
-    });
-    gates.push({
-      id: gateId++,
-      x: rightX,
-      z: zStart + 22,
-      kind: 'unit',
-      op: 'mul',
-      value: curve.gateMulPool[0] ?? 2,
-      color: 'yellow',
-    });
-
-    // 抉择门排：同排共享 groupId 互斥
-    for (let r = 0; r < curve.choiceRowsPerSegment; r++) {
-      const gz = zStart + curve.choiceRowStartOffset + r * curve.choiceRowSpacing;
-      if (gz >= bossTriggerZ - 5) break;
-      const groupId = s * 1000 + r * 10 + 1;
-      const hasMul = rng() < curve.mulChance;
-      const mulCol = hasMul ? Math.floor(rng() * columns.length) : -1;
-      for (let c = 0; c < columns.length; c++) {
-        const gx = columns[c];
-        if (c === mulCol) {
-          const mulVal = curve.gateMulPool[Math.floor(rng() * curve.gateMulPool.length)] ?? 2;
-          gates.push({
-            id: gateId++,
-            x: gx,
-            z: gz,
-            kind: 'unit',
-            op: 'mul',
-            value: mulVal,
-            color: 'yellow',
-            groupId,
-          });
-        } else {
-          const baseVal = curve.gateAddPool[Math.floor(rng() * curve.gateAddPool.length)] ?? 5;
-          gates.push({
-            id: gateId++,
-            x: gx,
-            z: gz,
-            kind: 'unit',
-            op: 'add',
-            value: Math.max(1, Math.round(baseVal * addScale)),
-            color: 'blue',
-            groupId,
-          });
-        }
-      }
-    }
-
-    // 装备武器门：独立无 groupId，穿插在排与排之间供横向走位拾取
-    const weaponSlots = [
-      { x: 2.4, zOff: curve.choiceRowStartOffset - 5 },
-      { x: -2.4, zOff: curve.choiceRowStartOffset + 5 },
-      { x: 0, zOff: curve.choiceRowStartOffset + curve.choiceRowSpacing * 2 - 5 },
-    ];
-    for (let w = 0; w < Math.min(curve.weaponGatesPerSegment, weaponSlots.length); w++) {
-      const gz = zStart + weaponSlots[w].zOff;
-      if (gz >= bossTriggerZ - 5) continue;
-      gates.push({
-        id: gateId++,
-        x: weaponSlots[w].x,
-        z: gz,
-        kind: 'weapon',
-        op: 'add',
-        value: curve.weaponGateValue,
-        color: 'blue',
-      });
-    }
-
-    // 红兵预算切分：先扣 Boss 护卫当量，再按权重组内切分，最大余数法保证总和精确
-    const totalRedBudget = redBudgetFor(lvl, s, curve);
-    const escortBudget = Math.min(
-      totalRedBudget,
-      Math.round(totalRedBudget * curve.bossEscortShare),
+    const kind = pickLevelSegmentKind(theme, s, segCount, rng);
+    const finale: SegmentBuildContext['finale'] =
+      s === segCount ? (lvl === 1 ? 'hammer' : theme.id === 'duo' ? 'elite' : 'boss') : null;
+    segments.push(
+      buildSegmentContent({
+        kind,
+        index: s,
+        zStart: (s - 1) * curve.segmentLength,
+        length: curve.segmentLength,
+        curve,
+        theme,
+        rng,
+        baseHp: bossHpFor(lvl, s, curve),
+        baseRedBudget: redBudgetFor(lvl, s, curve),
+        baseReinforce: reinforceBudgetFor(lvl, s, curve),
+        slamDamage: slamDamageFor(lvl, s, curve),
+        addScale: gateAddScale(lvl, s, curve),
+        pillarScale: curve.levelGrowth ** (lvl - 1),
+        forceSingleBoss: lvl === 1,
+        isIntro: lvl === 1,
+        finale,
+        idSalt: lvl % 1000,
+      }),
     );
-    const mobTotal = totalRedBudget - escortBudget;
-    const parts = splitIntegerBudget(mobTotal, curve.mobGroupWeights);
-    const groupPositions = [
-      { cx: -2.6, cz: zStart + 32 },
-      { cx: 2.6, cz: zStart + 73 },
-      { cx: 0, cz: zStart + 34 },
-    ];
-    for (let m = 0; m < parts.length; m++) {
-      if (parts[m] <= 0) continue;
-      const pos = groupPositions[m % groupPositions.length];
-      mobs.push({
-        id: mobId++,
-        cx: pos.cx,
-        cz: pos.cz,
-        count: parts[m],
-        budget: parts[m],
-        cols: 6,
-        spacing: 0.65,
-        activationRange: 24,
-      });
-    }
-
-    segments.push({
-      index: s,
-      zStart,
-      bossTriggerZ,
-      playerHoldZ,
-      gates,
-      pillars,
-      mobs,
-      boss: {
-        x: 0,
-        z: bossTriggerZ + curve.bossStandoffSpawnDist,
-        hp: bossHpFor(lvl, s, curve),
-        escort: escortBudget,
-        reinforceBudget: reinforceBudgetFor(lvl, s, curve),
-      },
-      slamDamage: slamDamageFor(lvl, s, curve),
-    });
   }
 
   return {
     name: `第 ${lvl} 关`,
+    themeId: theme.id,
+    themeName: theme.name,
     initialBlue: initialBluePower(lvl, curve),
     anchorStart: { x: 0, z: 2 },
     bounds: { minX: -9, maxX: 9 },
     segments,
   };
+}
+
+export function generateEndlessSegment(
+  index: number,
+  baseSeed: number,
+  curve: LevelCurveConfig,
+  _config: BalanceConfig = BALANCE,
+): SegmentDef {
+  const idx = Math.max(1, Math.floor(Number.isFinite(index) ? index : 1));
+  const rng = createRng(hashCombine(baseSeed, idx));
+  const L = curve.endlessSegmentLength;
+  const es = curve.endlessGrowth ** (idx - 1);
+  const themeSpan = Math.max(1, Math.floor(curve.themeSpanSegments));
+  const theme =
+    LEVEL_THEMES[1 + (Math.floor((idx - 1) / themeSpan) % (LEVEL_THEMES.length - 1))] ??
+    LEVEL_THEMES[0];
+
+  let kind: SegmentKind;
+  if (idx === 1) {
+    kind = 'ambush';
+  } else if (idx === 2) {
+    kind = 'boss';
+  } else if (idx % Math.max(1, curve.milestoneSegments) === 0) {
+    kind = 'supply';
+  } else {
+    kind = pickWeightedKind(
+      {
+        ambush: curve.endlessAmbushWeight,
+        boss: curve.endlessBossWeight,
+        elite: idx >= curve.endlessEliteMinIndex ? curve.endlessEliteWeight : 0,
+      },
+      rng,
+    );
+  }
+
+  const singleChance = Math.max(
+    curve.endlessMinSingleChance,
+    curve.endlessBaseSingleChance - curve.endlessSingleChanceDecay * (idx - 2),
+  );
+
+  return buildSegmentContent({
+    kind,
+    index: idx,
+    zStart: (idx - 1) * L,
+    length: L,
+    curve,
+    theme,
+    rng,
+    baseHp: curve.bossHpBase * es,
+    baseRedBudget: curve.redBudgetBase * es,
+    baseReinforce: curve.reinforceBudgetBase * es,
+    slamDamage: curve.slamDamageBase * curve.endlessSlamGrowth ** (idx - 1),
+    addScale: curve.endlessAddGrowth ** (idx - 1),
+    pillarScale: es,
+    forceSingleBoss: idx <= 2,
+    singleChanceOverride: singleChance,
+    isIntro: false,
+    finale: null,
+    idSalt: 5000 + (idx % 1000),
+  });
 }
