@@ -109,11 +109,12 @@ export interface BalanceConfig {
     };
     burn: {
       windup: number;
+      recover: number;
       patchCount: number;
       radius: number;
       duration: number;
       tickInterval: number;
-      damageMul: number;
+      hpTickRatio: number;
       maxCoverage: number;
       minDist: number;
       maxDist: number;
@@ -233,15 +234,16 @@ export const BALANCE: BalanceConfig = {
       damageMul: 0.22,
     },
     burn: {
-      windup: 0.65,
-      patchCount: 4,
-      radius: 3.0,
-      duration: 5.0,
-      tickInterval: 0.5,
-      damageMul: 0.18,
-      maxCoverage: 0.42,
-      minDist: 2.8,
-      maxDist: 8.0,
+      windup: 0.85,
+      recover: 2.6,
+      patchCount: 3,
+      radius: 2.5,
+      duration: 3.5,
+      tickInterval: 0.6,
+      hpTickRatio: 0.24,
+      maxCoverage: 0.26,
+      minDist: 3.0,
+      maxDist: 8.5,
       windowDepth: 20,
     },
     freeze: {

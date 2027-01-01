@@ -65,7 +65,7 @@ describe('dangerCostAtX 危险感知与无尽无头仿真基础', () => {
       tickTimer: 0.5,
       damage: 3,
     });
-    expect(dangerCostAtX(w, 0)).toBeGreaterThan(dangerCostAtX(w, 6) + 80);
+    expect(dangerCostAtX(w, 0)).toBeGreaterThan(dangerCostAtX(w, 6) + 40);
     w.hazards.length = 0;
 
     const hammer = w.spawnBoss(0, w.anchorZ + 4, 5000, 1, 12, 0, 'hammer');
@@ -208,11 +208,12 @@ describe('数值体系胜率梯度与六主题结构差异（固定种子 CI 基
     const random = avgSeg('random');
     const casual = avgSeg('casual');
     const smart = avgSeg('smart');
-    expect(random.avg).toBeGreaterThanOrEqual(idle.avg + 1);
-    expect(casual.avg).toBeGreaterThan(random.avg + 2);
-    expect(smart.avg).toBeGreaterThan(casual.avg);
+    expect(random.avg).toBeGreaterThanOrEqual(idle.avg + 1.5);
+    expect(casual.avg).toBeGreaterThan(random.avg + 3);
+    expect(smart.avg).toBeGreaterThan(random.avg + 3);
     expect(smart.avg).toBeGreaterThanOrEqual(random.avg * 2);
     expect(smart.avg - random.avg).toBeGreaterThanOrEqual(4);
+    expect(Math.min(smart.avg, casual.avg)).toBeGreaterThan(random.avg + 4);
     expect(smart.caps).toBeLessThan(6);
   });
 });

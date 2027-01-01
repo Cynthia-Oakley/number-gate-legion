@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { updateBosses } from '../src/sim/systems/boss';
 import type { BossKind, SegmentDef } from '../src/sim/types';
 import { World } from '../src/sim/world';
 import { makeTestConfig, makeTestLevel } from './helpers';
@@ -213,5 +214,20 @@ describe('双 Boss 全部入列、延迟目标可打与真实击杀计数', () =
     expect(w.bosses.length).toBe(0);
     expect(w.bossesKilled).toBe(2);
     expect(w.segmentPhase).toBe('intermission');
+  });
+
+  describe('灼烧 Boss 独立恢复间隔降低出手频率', () => {
+    it('burn Boss windup 结束后进入 recover 且计时使用 burn.recover 而非公共 recover', () => {
+      const cfg = makeTestConfig();
+      const w = new World(makeTestLevel({ initialBlue: 5 }), 11, cfg);
+      w.blueCount = 5;
+      const b = w.spawnBoss(0, w.anchorZ + 5, 5000, 1, 20, 0, 'burn');
+      b.state = 'windup';
+      b.timer = 0.01;
+      updateBosses(0.02, w);
+      expect(b.state).toBe('recover');
+      expect(b.timer).toBeCloseTo(cfg.bossKinds.burn.recover, 4);
+      expect(b.timer).toBeGreaterThan(cfg.boss.recover);
+    });
   });
 });
