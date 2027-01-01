@@ -11,5 +11,6 @@
 - 确立项目治理规范：新增 README、AGENTS、CLAUDE、CONTRIBUTING、LICENSE（MIT）、CREDITS、CHANGELOG 与 PR 模板。
 - 完成首版核心设计、数值模型与分层架构文档（`docs/design.md`、`docs/balance.md`、`docs/architecture.md`）。
 - 实现基础数值配置、阵型移动与石柱碰撞、数字门加减乘触发逻辑。
-- 实现锥形索敌与在途预约防过杀、直线箭雨、石柱挡箭破拆与严格 1:1 近战配对。
+- 实现锥形索敌与在途预约防过杀（含近距大体型目标锥角重叠修正与前台瞄准点）、直线箭雨、石柱挡箭破拆与严格 1:1 近战配对。
 - 实现大锤 Boss 前摇锁落点 AOE 状态机、三波车轮战与定额防刷补给门、胜负与重开逻辑。
+- 实现纯几何体 3D 渲染（InstancedMesh 千人兵种、大锤 Boss 动画、程序化水墨山水、吃门光环与破墙/砸地粒子特效）及石柱数字/Boss 血条标签。

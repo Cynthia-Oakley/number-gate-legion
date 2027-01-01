@@ -41,6 +41,7 @@ export interface BalanceConfig {
     firstHitDelay: number;
     attackInterval: number;
     hitRadius: number;
+    guardLeash: number;
   };
   boss: {
     speed: number;
@@ -75,6 +76,7 @@ export const BALANCE: BalanceConfig = {
     firstHitDelay: 0.4,
     attackInterval: 0.8,
     hitRadius: 0.3,
+    guardLeash: 5.5,
   },
   boss: {
     speed: 1.5,

@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createBossRig,
+  createSoldierGeometry,
+  FACTION_COLORS,
+} from '../src/render/geometryFactory';
+
+describe('几何体兵种工厂', () => {
+  it('createSoldierGeometry 生成非索引合并几何体，底面贴地且高度约 1', () => {
+    const geo = createSoldierGeometry();
+    const pos = geo.getAttribute('position');
+    expect(pos).toBeDefined();
+    expect(pos.count % 3).toBe(0);
+    geo.computeBoundingBox();
+    const box = geo.boundingBox;
+    expect(box).not.toBeNull();
+    if (box) {
+      expect(box.min.y).toBeGreaterThan(-0.02);
+      expect(box.min.y).toBeLessThan(0.05);
+      expect(box.max.y).toBeGreaterThan(0.8);
+      expect(box.max.y).toBeLessThan(1.35);
+    }
+  });
+
+  it('红蓝阵营与高亮色区分明显', () => {
+    expect(FACTION_COLORS.blue).not.toBe(FACTION_COLORS.red);
+    expect(FACTION_COLORS.blue).toBe(0x1e88ff);
+    expect(FACTION_COLORS.red).toBe(0xe53935);
+  });
+
+  it('createBossRig 带有可独立旋转的锤子铰链与材质列表', () => {
+    const rig = createBossRig();
+    expect(rig.group).toBeDefined();
+    expect(rig.hammerPivot.parent).toBeTruthy();
+    expect(rig.bodyMaterials.length).toBeGreaterThan(0);
+  });
+});

@@ -106,6 +106,81 @@ describe('石柱挡箭与破拆', () => {
     expect(w.pillars[0].alive).toBe(false);
     expect(w.redCount).toBe(0);
   });
+
+  it('近距离贴偏石柱侧面时扇形仍与石柱相交，不会停射卡墙', () => {
+    const w = bareWorld((c) => {
+      c.squad.followSpeed = 0;
+      c.red.speed = 0;
+    });
+    w.pillars.push({ id: 77, x: 4.5, z: 12, width: 4.6, depth: 1.4, hp: 5, maxHp: 5, alive: true });
+    w.spawnBlue(1, 3.6, 10.3);
+    w.anchorX = 3.6;
+    w.anchorZ = 10.3;
+    w.bx[0] = 3.6;
+    w.bz[0] = 10.3;
+    w.bcool[0] = 0;
+    for (let i = 0; i < 150; i++) {
+      w.bx[0] = 3.6;
+      w.bz[0] = 10.3;
+      w.tick(DT, { dx: 0, dz: 0 });
+    }
+    expect(w.pillars[0].alive).toBe(false);
+  });
+});
+
+describe('驻守红兵警戒与回防', () => {
+  it('驻守红兵不越过警戒线追人，激活后追击不超过驻守纵深 leash', () => {
+    const w = bareWorld((c) => {
+      c.squad.followSpeed = 0;
+      c.red.guardLeash = 6.5;
+    });
+    w.spawnBlue(30, 4.5, 4);
+    w.spawnRedGroup(0, 15.5, 1, 1, 1, 7, false);
+    const homeZ = w.rz[0];
+    for (let i = 0; i < 120; i++) {
+      w.bx[0] = 4.5;
+      w.bz[0] = 4;
+      w.tick(DT, { dx: 0, dz: 0 });
+      w.bcool.fill(999); // 关闭射击干扰，纯测移动 AI
+    }
+    // 玩家锚点在警戒线 z = 15.5 - 7 = 8.5 之前，红兵驻守不动
+    expect(w.rengaged[0]).toBe(0);
+    // 玩家越过警戒线但退到很远处，红兵追击不越过 homeZ - guardLeash
+    w.anchorZ = homeZ + 4;
+    for (let i = 0; i < 120; i++) {
+      w.anchorZ = homeZ + 4;
+      w.bcool.fill(999);
+      w.tick(DT, { dx: 0, dz: 0 });
+    }
+    expect(w.rengaged[0]).toBe(1);
+    // 玩家瞬移到极远处，红兵不追出 leash 范围
+    w.anchorZ = 0;
+    for (let i = 0; i < 300; i++) {
+      w.anchorZ = 0;
+      w.bcool.fill(999);
+      w.tick(DT, { dx: 0, dz: 0 });
+    }
+    expect(w.rz[0]).toBeGreaterThanOrEqual(homeZ - 6.5 - 0.2);
+  });
+
+  it('左路外侧蓝门列不在中路堵口警戒圈内，玩家吃外列安全不被中路偷袭', () => {
+    const w = bareWorld((c) => {
+      c.squad.followSpeed = 0;
+      c.red.guardLeash = 5.5;
+    });
+    w.spawnBlue(1, 5.8, 10);
+    w.spawnRedGroup(0, 15.5, 10, 5, 0.6, 4.8, false);
+    for (let i = 0; i < 120; i++) {
+      w.anchorX = 5.8;
+      w.bx.fill(5.8, 0, w.blueCount);
+      const z = 10 + ((i * 0.06) % 5);
+      w.anchorZ = z;
+      w.bz.fill(z, 0, w.blueCount);
+      w.bcool.fill(999);
+      w.tick(DT, { dx: 0, dz: 0 });
+    }
+    expect(w.rengaged[0]).toBe(0);
+  });
 });
 
 describe('近战原子配对（严格 1 红换 1 蓝）', () => {

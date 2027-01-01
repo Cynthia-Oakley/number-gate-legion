@@ -52,6 +52,11 @@
 - **模型/贴图资源与单位实例解耦**：渲染层每帧遍历活跃实体，把变换矩阵 `matrix` 与实例颜色 `instanceColor`（受击泛白时把颜色调白）写进对应的 `THREE.InstancedMesh`，`instanceMatrix.needsUpdate = true`。UI 世界标签（Boss 血条数字、石柱大数字）用 Sprite + 小尺寸 CanvasTexture（仅数字变化时重绘）或 HTML 绝对定位投影（石柱与 Boss 数量 < 20，用 HTML 投影标签更清晰且零纹理重绘开销——推荐 HTML 投影做石柱数字与 Boss 血条数字，门前 `+1` 字直接用 CanvasTexture 静态缓存复用）。
 
 ## 4. 输入与相机
+
+- **屏幕/世界坐标约定（重要，勿混淆）**：相机位于队伍后方 `anchorZ - 20*distScale` 朝 `+Z`（桥深处）观察，世界 `+Y` 向上。在 Three.js 右手坐标系中，相机局部右方向是 `-X`——因此**屏幕左侧对应世界 `+X`，屏幕右侧对应世界 `-X`**。
+  - 关卡配置：左路 `+1` 蓝门链与 `3` 血小门放在 `X > 0` 一侧；右路 `799` 石墙与 `+99` 金门放在 `X < 0` 一侧（`tests/movement-gates.test.ts` 有测试锁定该朝向）。
+  - 输入层：屏幕向右拖动（`dxPx > 0`）或按 `D`/`→` 时，传给 `World.tick` 的世界位移为**负 dx**（即 `world.dx = -screenRight`）；屏幕向上拖动（`dyPx < 0`）对应 `+dz`。
+
 - `src/input.ts` 监听 Pointer Events（pointerdown/move/up，统一鼠标和触屏）与键盘事件，输出归一化的“目标锚点 X / 横向移动意图”给模拟层（输入状态以纯数据形式传给 `world.tick(dt, input)`，模拟层不知道 DOM 存在）。
 - 触屏安全：canvas 设置 `touch-action: none`，禁止拖动页面与下拉刷新。
 
