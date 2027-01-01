@@ -4,76 +4,99 @@
 
 ```
 ┌────────────────────────── Browser / UI ──────────────────────────┐
-│  src/ui/        DOM 菜单（选关）、HUD、暂停、胜负面板、血条标签池、 │
-│                 大数格式化(format.ts)、本地进度存储(progress.ts)   │
-│  src/render/    Three.js 场景、相机、InstancedMesh 矩阵/颜色同步、 │
-│                 无限桥面与水墨背景跟随、特效池、门牌 CanvasTexture  │
+│  src/ui/        DOM 菜单（关卡/无尽模式切换、选关、主题预览）、    │
+│                 HUD、暂停、胜负面板、血条/高阶 HP 标签池、         │
+│                 大数格式化(format.ts)、进度与无尽纪录/种子         │
+│                 工具(progress.ts)                                │
+│  src/render/    Three.js 场景、相机、多 InstancedMesh 矩阵/颜色、  │
+│                 无限桥面与水墨背景跟随、粒子特效池、预警/车道池、  │
+│                 门牌 CanvasTexture                               │
 │  src/audio/     Web Audio API 程序化音效合成与限频混音             │
 └───────────────▲───────────────────────────────▲──────────────────┘
                 │ 只读 world 状态 + drainEvents() 取 SimEvent[]
 ┌───────────────┴───────────────────────────────┴──────────────────┐
 │  src/sim/       纯 TypeScript、确定性模拟层（严禁 import 'three'） │
-│    world.ts     World、SoA 平行数组池、WorldOptions、tick(dt) 入口  │
-│    levelGen.ts  多关卡×分段关卡计划生成器、levelSeed、曲线公式      │
-│    ai.ts        五档确定性机器人策略与无头仿真封装（供 sim 与测试） │
-│    rng.ts       可注入种子 PRNG；geometry.ts 线段/AABB 相交与推出   │
-│    systems/     movement, gates, combat, boss, segments, squad     │
-│  src/config/    balance.ts（战斗数值）、levels.ts（LEVEL_CURVE）    │
+│    world.ts     World、SoA 平行数组池、WorldOptions、tick(dt)、    │
+│                 ensureSegmentPlan 无尽惰性段计划                  │
+│    levelGen.ts  六主题关卡计划、四类段共享构建器、无尽段生成器、   │
+│                 levelSeed/hashCombine 与门/Boss/兵种公式          │
+│    ai.ts        五档危险规避机器人、dangerCostAtX、无头仿真封装    │
+│    rng.ts       可注入种子 PRNG；geometry.ts 线段/圆/AABB 相交     │
+│    systems/     movement, gates, combat, enemyShots, boss,        │
+│                 hazards, segments, squad                          │
+│  src/config/    balance.ts（战斗数值）、levels.ts（LEVEL_CURVE 与  │
+│                 LEVEL_THEMES）                                    │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-- `src/sim/` 不依赖 `three`、`window`、`document`、`localStorage`，也不裸调 `Math.random()`；本地存档仅在 `src/ui/progress.ts`（注入 storage 接口）与 `src/game.ts`（try/catch 读取 `window.localStorage`）处理。
-- 浏览器主循环固定逻辑步长 `FIXED_DT = 1/60s`（accumulator 上限 0.1s 防补帧螺旋），无头仿真默认 `dt = 1/30s`（连续线段碰撞保证不隧穿）。
+- `src/sim/` 不依赖 `three`、`window`、`document`、`localStorage`，也不裸调 `Math.random()`。本地存档与随机局种子生成放在 `src/ui/progress.ts`（storage 接口注入，`generateRunSeed` 允许注入随机源）与 `src/game.ts`（try/catch 读写 `window.localStorage`），由 `Game` 把种子注入 `new World({ seed })`。
+- 依赖方向无环：`world.ts` import `levelGen.ts`（`generateLevelConfig` / `generateEndlessSegment`）；`levelGen.ts` 只 import `config`、`rng`、`systems/squad`（纯函数 `redHpMul`）与 `types`，**不反向 import `World`**。
+- 浏览器主循环固定逻辑步长 `FIXED_DT = 1/60s`（accumulator 上限 0.1s 防补帧螺旋），无头仿真默认 `dt = 1/30s`（连续线段扫掠碰撞不隧穿、Boss 脉冲/波次用相位计数不漏）。
 
-## 2. SoA 平行数组与兵阶槽位池
+## 2. SoA 平行数组与对象池
 
-为兼容 Three.js `InstancedMesh` 高吞吐写入并支持兵阶，场上每个可见模型 = 一个活跃槽位（下标 `[0, count)`）：
+场上每个可见单位模型 = 一个活跃槽位（下标 `[0, count)`）：
 
-- **蓝兵**：`bx/bz/bcool`（Float32Array）+ `btier`（Uint16Array，兵阶 ≥1）+ `bhp`（Float32Array，当前生命）+ `bmelee`（近战冷却）。`blueCount` 是**场上模型槽位数**（≤ `limits.blueSlotCap`），不是逻辑当量；逻辑一级兵当量由 `squad.blueEquivalent(world)` 即 `Σ K^(btier-1)` 计算。
-- **红兵**：`rx/rz/rcool/rhp` + `rmaxhp`（Float32Array）+ `rtier`（Uint16Array）+ `ruid/rengaged/rhomeX/rhomeZ/ractivation/rguard`。`redCount` ≤ `limits.redSlotCap`。
-- **箭矢**：`ax/az/vx/vz/age` + `admg`（发射瞬间快照的单箭伤害，含兵阶与武器乘区）。v0.1 的索敌目标 ID 数组与预约 Map 已全部移除。
-- **TypedArray 预分配容量**：池长度取 `limits.*SlotCap + POOL_MARGIN`（余量仅用于加兵缓冲保护；所有公开加兵/合并函数保证返回后槽位数严格 ≤ 上限）。`compactBlues/dead`、`compactReds`、`compactArrows` 原地顺序压紧所有平行数组（测试 `tests/squad-base.test.ts` 锁定一一对应）。
+- **蓝兵**：`bx/bz/bcool/bhp/bmelee`（Float32Array）+ `btier`（Uint16Array）。`blueCount` 是模型槽位数（≤ `limits.blueSlotCap`），逻辑当量 `squad.blueEquivalent(world) = Σ K^(btier-1)`。蓝兵全局状态：`weaponLevel`、`weaponKind`。
+- **红兵**：`rx/rz/rcool/rhp/rmaxhp/rhomeX/rhomeZ/ractivation`（Float32Array）+ `rtier`（Uint16Array）+ `rkind`（Uint8Array，`RED_KIND` 枚举码）+ `rslow`（Float32Array，寒冰减速剩余秒数）+ `ruid/rengaged/rguard`（Int32/Uint8Array）。`redCount` ≤ `limits.redSlotCap`。
+- **蓝方箭矢**：`ax/az/vx/vz/age/admg`（Float32Array）+ `akind`（Uint8Array 弹种码）+ `atier`（Uint16Array 发射兵阶）+ `apierce`（Uint8Array 剩余穿透次数）。容量 `arrow.maxActive`。
+- **敌方红矛投射物**：`ex/ez/evx/evz/eage/edmg`（Float32Array）+ `enemyShotCount`，容量 `limits.maxEnemyShots`。
+- **Boss 对象池**：`bosses: BossState[]`（字段 `kind: BossKind`、`phaseCount`、位置/HP/`state`/`timer`/`lockX`/`lockZ`/`slamDamage`/`elapsed`/`reinforceTimer`/`reinforceBudget`/`wave`），同屏 ≤2 只由段计划保证。
+- **地面危害**：`hazards: HazardState[]`（`kind: 'burn' | 'freeze' | 'meteor'`、`x/z/radius/remaining/tickTimer/damage/id`）+ `nextHazardId`；上限 `limits.maxHazards`，火/冰面积覆盖率上限由 `addHazard` 保护。
+- **TypedArray 预分配与原地压紧**：蓝/红/箭池容量取对应上限 + `POOL_MARGIN`；`compactBlues/dead`、`compactReds`（同步压紧 `rkind`、`rslow` 等全部红兵数组）、`compactArrows`（同步 `akind/atier/apierce`）、`compactEnemyShots` 原地顺序压紧一一对应。
 
 ### 守恒合成模块（`systems/squad.ts`）
-纯函数按 tier 桶收集记录（`BlueUnitRecord`/`RedUnitRecord`），在桶上执行 `K 合 1`（同 tier 取 K 个，新血量为 `maxHp(t+1) * avgRatio`），直到记录条数 ≤ cap 后一次性写回 `World` 平行数组。无循环中移位索引错乱，且大规模 `+n` 先经 `distributeBudgetCanonical` 做 base-K 进制拆批。
+蓝兵按 `tier` 分桶（`BlueUnitRecord`），红兵按**复合桶键 `${rkind}:${tier}`** 分桶（`RedUnitRecord` 带 `count` 权重、`rkind`、`rslow`）。在桶上执行 `K 合 1`（继承 `count` 加权平均 `hpRatio`），超 `cap` 时自下而上纯 base-`K` 进位压缩，最后一次性写回 `World` 平行数组。`spawnRedGroupBudget` 第 9 参 `rkind` 指定本组兵种，先按 `floor(budget / hpMul)` 折 tier 预算。
 
 ## 2.1 单 tick 固定执行顺序（`World.tick`）
 
-`phase !== 'playing'` 直接返回（结束后世界冻结）：
+`phase !== 'playing'` 直接返回：
 
-1. `updateMovement`：仅消费 `input.dx`（限速 `moveSpeed*dt`、夹 `[minX,maxX]`），`anchorZ` 按 `autoAdvanceSpeed*dt` 自动前推并受 `world.anchorHoldZ` 上限钳制；蓝兵槽位按阵型偏移跟随并对石柱做个体推出。
-2. `updateGates`：按数组升序检测门触发（武器门用加宽 `weaponHalfWidth` 判定），结算 `add`/`mul`/`weapon`，同 `groupId` 其余门立即置 `alive=false`，产生 `gate` 事件。
+1. `updateMovement`：消费 `input.dx`（限速 `moveSpeed*dt` 与冰面 `moveMul`、夹 `[minX,maxX]`），`anchorZ` 自动前推并受 `anchorHoldZ` 钳制；蓝兵按阵型偏移跟随，**被石柱正挡时经 `steerTargetAroundPillars` 侧向滑出柱宽再追槽位**，并对石柱做个体碰撞推出。
+2. `updateGates`：检测门触发（武器门用 `weaponHalfWidth`），结算 `add`/`mul` 与武器门（`weaponLevel` 增加，`projectileKind !== undefined` 时切 `weaponKind`），同 `groupId` 其余门立即 `alive=false`，发 `gate` 事件。
 3. `updateCombat`：
-   - `updateRedMovement`（警戒激活、追人/驻守 leash、近战圈停步）
-   - `updateBlueShooting`（直线平行箭 `vx=0`，写 `admg`）
-   - `updateArrows`（连续线段扫掠命中最早目标一次，扣 `admg`、石柱破拆、`cleanupDeadBosses` 移除 HP≤0 Boss 并发 `bossDie`）
-   - `updateMelee`（按 HP 单体互殴、累计当量损失、压缩死亡槽位）
-4. 若 `blueCount > 0`：`updateBosses`（`boss.elapsed` 递增；持续红兵增援计时与刷怪；`approach` 横纵逼近与触发 windup、`windup` 倒计时真实伤害锤击、`recover` 横向追身）。
-5. `updateSegments`（`phase === 'playing'` 时）：段状态机 `approach → boss → intermission` 推进（到达 `bossTriggerZ` 生成当前段唯一 Boss、设置/解除 `anchorHoldZ` 停线；观察到段 Boss 死亡时 `bossesKilled++`、清残红兵、非末段进间歇或末段判 `victory`；计时结束后加载下一段内容）；镜头后沿旧门柱回收。
-6. `flushTickDamage`：聚合本 tick 伤害进环形缓冲（`getRecentDps` 用），并更新 `peakEquivalent`。
-7. 若 `blueCount <= 0 && phase === 'playing'`：置 `defeat` 并发一次 `gameOver(false)`（同 tick 已 victory 则不会进入此分支覆盖胜利）。
+   - `updateRedMovement`：更新 `rslow` 衰减，按 `rkind` 分支（投矛兵保持距离开火投红矛不进近战、冲锋/盾兵按兵种速度追人/驻守 leash），写 `rng` 战斗流消耗确定。
+   - `updateBlueShooting`：写 `admg/akind/atier/apierce` 与弹种伤害乘区，直线 `(0, arrowSpeed)` 发射平行箭。
+   - `updateArrows`：线段扫掠最早命中（红兵盾减伤/火溅射排主目标/冰写 `rslow`），穿透名额扣减并推出目标背面继续飞；每 tick `arrowHit` 事件最多发 12 条防刷屏；`cleanupDeadBosses` 移除 HP≤0 Boss、`bossesKilled++`、发 `bossDie`；压紧死红/死箭。
+   - `updateMelee`：非投矛红兵与蓝兵按 HP 冷却单体互殴。
+4. `updateEnemyShots`：红矛线段同时检测石柱 AABB 与蓝兵圆（石柱优先挡下销毁），命中扣 `edmg` 并记录 `hazardLostPower/Count`，压紧红矛池。
+5. `updateBosses`（仅 `blueCount > 0 && phase === 'playing'`）：`elapsed` 与增援计时；`approach` 逼近并检查**高压互斥令牌**（本帧无其它 Boss 在 `windup/active` 才转 `windup` 并立即置 `highPressureBusy`）→ 五类 Boss `windup`/`active`（冲撞相位脉冲、落石 `dueWaves` 补波）/`recover` 横向追身。
+6. `updateHazards`：火池 `tickTimer` 跳伤、冰面到期清理、落石 `remaining ≤ 0` 爆炸扣血并发 `meteorBurst` 后移除。
+7. `updateSegments`（仅 `phase === 'playing'`）：通过 `world.ensureSegmentPlan(world.currentSegment)` 取段计划，执行 `approach`（Boss 段触发全入列 / 非 Boss 段过 `endZ` 清场进间歇）、`boss`（全灭清场，仅关卡末段判 `victory`，其余进间歇，无尽永不 victory）、`intermission`（只倒数计时切下一段并 `loadSegmentContent`）状态机；非间歇时回收镜头后 `despawnBehind` 之外旧门柱。
+8. `flushTickDamage`：伤害环形缓冲与 `peakEquivalent` 更新。
+9. 若 `blueCount <= 0 && phase === 'playing'`：置 `defeat` 并发一次 `gameOver(false)`（已 victory 不会被覆盖）。
 
-事件生命周期：`tick` 内累积进 `world.events`；调用方每 tick 后调用 `drainEvents()` 取走清空（浏览器主循环跨多个 substep 汇总成 `frameEvents` 交渲染与音频）。
+事件生命周期：`tick` 累积进 `world.events`；调用方每 tick（或每 substep 汇总）`drainEvents()` 取走交 `sound` 与渲染粒子池。
 
-## 3. 关卡生成、World 构造与重开契约
+## 3. 关卡/无尽生成、`ensureSegmentPlan` 与 `Game` 契约
 
-- `src/config/levels.ts` 定义 `LevelCurveConfig` 与 `LEVEL_CURVE`；`src/sim/levelGen.ts` 的 `generateLevelConfig(level, seed, curve)` 返回实例化的 `LevelConfig`（含完整 `segments: SegmentDef[]`）。
-- 两套 `World` 构造调用方式：
-  - `new World({ level, seed, config, curve, levelConfig })`（`WorldOptions`）：正式游戏与仿真主路径。未传 `levelConfig` 时调用 `generateLevelConfig` 并用 `levelSeed(level)` 作默认种子；初始兵力用 `initialBluePower` 经 `spawnBlueCanonicalPower` 做 base-K 进制当量分配，初始 `weaponLevel = initialWeaponLevel(level)`。
-  - `new World(levelConfig, seed, config)`（兼容位置参数）：用于单元测试直接注入 `makeTestLevel` 手写空段/自定义段关卡；初始蓝兵按 `initialBlue` 只数生成，`weaponLevel` 从 0 开始，不自动锁 Boss 停线（空段时 `updateSegments` 直接放行）。
-- `Game`（`src/game.ts`）管理 `currentLevel` 与 `maxClearedLevel`：
-  - `startLevel(level, seed?)`：重建 `World`（默认 `levelSeed(level)`），调 `renderer.resetVisuals()`、`labels.clear()`、`input.clear()`、清计时器并置 `mode = 'playing'`。
-  - `restart()` = `startLevel(currentLevel)`（同种子布局复现）；`nextLevel()` = `startLevel(currentLevel + 1)`；`backToMenu()` 重置预览世界并置 `mode = 'menu'`；`selectMenuDelta(d)` 仅菜单下切关并重建预览世界。
-  - 检测到 `world.phase === 'victory'` 跳转到 `over` 时更新 `maxClearedLevel` 并经 `progress.saveMaxCleared` 持久化。
+- `SegmentDef` 统一形状：`{ kind, index, zStart, endZ, bossTriggerZ, playerHoldZ, gates, pillars, mobs, bosses, slamDamage }`。`MobGroupDef` 带可选 `rkind`，`GateDef` 带可选 `projectileKind`（武器门显式写入）。
+- `World.ensureSegmentPlan(index: number): SegmentDef | undefined`：
+  - `index < 1` 或非有限数返回 `undefined`。
+  - `runMode === 'endless'`：当 `this.level.segments.length < index` 时循环调用 `generateEndlessSegment(nextIndex, this.levelSeedValue, this.curve, this.config)` 逐个 `push` 补齐中间所有段（避免跳号空洞，已存在直接复用不重复 push），返回 `segments[index - 1]`。
+  - `runMode === 'levels'`：直接返回 `this.level.segments[index - 1]`。
+- 两种构造：
+  - `new World({ level, seed, config, curve, levelConfig, runMode })`：正式游戏与仿真主路径。未传 `levelConfig` 时，`runMode === 'levels'` 用 `generateLevelConfig`（初始当量 `initialBluePower`、初始武器 `initialWeaponLevel`）；`runMode === 'endless'` 构造无尽元信息（`name: '无尽模式'`、初始当量 `curve.endlessInitialBlue` 经 `spawnBlueCanonicalPower`）并预生成第 1、2 段无尽段。
+  - `new World(levelConfig, seed, config)`（位置参数）：测试注入自定义 `SegmentDef[]` 用，`runMode` 默认为 `'levels'`。
+- `Game`（`src/game.ts`）公开契约（`window.__game` 仅 DEV 暴露）：
+  - 字段：`runMode`（菜单当前模式，初值 `'levels'`）、`endlessBest: EndlessBest`、`endlessNewRecord`。
+  - `startLevel(level, seed?, runMode: RunMode = 'levels')`：设 `this.runMode = runMode`，关卡模式 `currentLevel = max(1, floor(level))`、无尽 `currentLevel = 1`；种子 `seed ?? (runMode === 'endless' ? generateRunSeed() : levelSeed(currentLevel))`；重建 `World` 并 reset 渲染/标签/输入/计时，置 `mode = 'playing'`。
+  - `startEndlessRun(seed?)` = `startLevel(1, seed ?? generateRunSeed(), 'endless')`。
+  - `restart()`：`world.runMode === 'endless'` 或当前 `runMode === 'endless'` 时调 `startEndlessRun()`（换新随机种子），否则 `startLevel(currentLevel, levelSeed(currentLevel), 'levels')`（固定种子复盘）。
+  - `nextLevel()`：仅 `runMode === 'levels' && world.runMode === 'levels'` 时切 `currentLevel + 1`。
+  - `selectRunMode(mode)`（菜单回调 `onSelectRunMode`）：更新菜单 `runMode`，菜单态下 `resetPreviewWorld()`（无尽预览用固定演示种子构建无尽预览世界，不消耗最佳纪录）。
+  - 纪录持久化：主循环 `mode` 从 `playing` 跳到 `over` 时：关卡胜利更新 `ngl:maxClearedLevel`；无尽失败更新 `endlessBest = nextEndlessBest(...)` 并写 `ngl:endlessBestSegment` / `ngl:endlessBestBossKills`（只在该跳变写一次），`endlessNewRecord` 传给 `Hud.update` 第 6 参 `HudExtra`（`{ runMode, themeName, endlessBest, endlessNewRecord? }`）。
+  - `progress.ts` 纯函数：`loadEndlessBest` / `saveEndlessBest` / `nextEndlessBest` / `generateRunSeed(randomValues?)` / `loadMaxCleared` / `saveMaxCleared` / `nextMaxCleared`（全部 try/catch 降级）。
 
 ## 4. 渲染与表现层要点
 
-- **兵阶颜色与体型**：`blueMesh`/`redMesh` 材质基色为 `0xffffff`，每帧 `setMatrixAt`（`tierVisualScale(tier)` 缩放）与 `setColorAt`（`blueTierColor`/`redTierColor` 调色板），标记 `instanceColor.needsUpdate = true`。
-- **门牌**：门 `BoxGeometry` 与 `PlaneGeometry` 实例级共享，文字标签统一调用 `sim/systems/gates.ts` 的 `gateLabel(g)`（SSOT 不两处拼字符串）；CanvasTexture 按颜色与标签缓存、字号按字符数自适应。武器门牌体为青绿色并按 `weaponHalfWidth / halfWidth` 横向缩放匹配拾取判定宽度。
-- **无限跑道与水墨背景**：桥面、两侧路缘、缝线池（按 `anchorZ` 整周期平铺）、地面与远山背景组每帧相对 `world.anchorZ` 定位，跑多远都不会跑出断桥。
-- **标签池**：石柱数字与 Boss 血条用 `Map<id, Element>` 按存活集合增删；高阶红兵（`tier≥2`）HP 小标签用固定 36 个预创建 DOM 池就近分配，杜绝每帧创建 DOM。
-- **资源释放**：`syncGates/syncPillars/syncBosses/resetVisuals` 移除对象时释放非共享几何/材质（门共享几何与缓存纹理不随单门销毁；门纹理与共享几何在 `dispose()` 释放）。
-- 坐标约定不变：相机朝 `+Z` 看，屏幕左 = 世界 `+X`、屏幕右 = 世界 `-X`（`tests/input.test.ts` 锁定左 A 为 `+dx`、右 D 为 `-dx`、右拖 `dxPx>0` 为负 `dx`）。
+- **兵阶与兵种外观**：`blueMesh` 1 个 InstancedMesh；红兵改为 **`redMeshes` 4 个 InstancedMesh**（按 `RED_KIND` 0..3 对应近战/盾/冲锋/投矛独立几何 `createRedSoldierGeometry(kind)`），每帧按 `rkind` 分发矩阵（`tierVisualScale` 缩放）和颜色（兵阶调色板；`rslow > 0` 覆盖冰蓝 `0x7fe8ff`）。
+- **子弹视觉**：`arrowMesh` 逐实例颜色 `projectileColor(kind, tier)` 与随兵阶/弹种缩放；`enemyShotMesh` 画在飞红矛池。
+- **五类 Boss rig 与预警池**：`createBossRig(kind)` 按 `boss.kind` 缓存不同几何/配色 rig（移除时 `disposeTree` 释放）；预警红圈池扩到 8 个；冲撞车道 `chargeLanes` 4 个平面 mesh（`windup` 半透明红、`active` 亮红，闲置 `visible = false`）；3 个地面危害 `InstancedMesh`（burn 橙圆盘、freeze 冰蓝圆盘、meteor 预警圆盘，几何共享、透明不 depthWrite）每帧遍历 `world.hazards` 写矩阵与 count。
+- **门牌**：文字统一调 `gateLabel(g)`；武器门按 `projectileKind` 选颜色与标签（`弓/烈焰/寒冰/穿透`），CanvasTexture 缓存复用；宽牌按 `weaponHalfWidth / halfWidth` 缩放。
+- **事件粒子**：渲染消费 `frameEvents` 中的 `arrowHit`（按 `kind` 弹种颜色溅点，每 tick 模拟已限流）与 `meteorBurst`（落石爆炸环），只表现不影响逻辑命中。
+- **标签与资源释放**：Boss/石柱标签 Map 按存活增删，双 Boss 标签高度错开；高阶红兵标签固定池；`syncBosses`/`resetVisuals` 清理 boss rig 并把所有新池（`enemyShotMesh`、hazard 盘、`chargeLanes`、预警圈）复位，共享几何与缓存纹理统一在 `dispose()` 释放。
+- 坐标约定不变：相机朝 `+Z` 看，屏幕左 = 世界 `+X`、屏幕右 = 世界 `-X`。
 
 ## 5. 目录结构约定
 
@@ -82,26 +105,26 @@ number-gate-legion/
 ├── .github/                 # ci.yml（check + deploy Pages）与 PR 模板
 ├── public/                  # 公共资源（新增第三方素材须先登记 CREDITS.md）
 ├── scripts/
-│   └── sim-balance.ts       # 多关卡×五档策略无头仿真矩阵（npm run sim）
+│   └── sim-balance.ts       # 六主题关卡胜率 + Boss 分布 + 无尽生存双矩阵仿真
 ├── src/
-│   ├── config/              # balance.ts（战斗参数）、levels.ts（LEVEL_CURVE 曲线配置）
-│   ├── sim/                 # 纯 TS 模拟层
-│   │   ├── world.ts         # SoA 池、WorldOptions、tick
-│   │   ├── levelGen.ts      # 自相似关卡计划生成器、levelSeed 等公式
-│   │   ├── ai.ts            # 五档机器人与 runHeadlessLevel
-│   │   └── systems/         # movement, gates, combat, boss, segments, squad
+│   ├── config/              # balance.ts（战斗参数）、levels.ts（LEVEL_CURVE、LEVEL_THEMES）
+│   ├── sim/                 # 纯 TS 确定性模拟层
+│   │   ├── world.ts         # SoA 池、WorldOptions、ensureSegmentPlan、tick
+│   │   ├── levelGen.ts      # 六主题/四类段共享构建器、无尽段生成器、种子与预算公式
+│   │   ├── ai.ts            # dangerCostAtX、五档危险规避机器人、runHeadlessLevel
+│   │   └── systems/         # movement, gates, combat, enemyShots, boss, hazards, segments, squad
 │   ├── render/              # GameRenderer, geometryFactory, inkTexture
 │   ├── ui/                  # hud.ts, labels.ts, format.ts, progress.ts, styles.css
 │   ├── audio/sound.ts       # Web Audio 合成音效
 │   ├── input.ts             # 一维横向输入与防 UI 捕获守卫
-│   ├── game.ts              # 主循环与 startLevel/nextLevel/backToMenu
+│   ├── game.ts              # 主循环、双模式 startLevel/startEndlessRun/restart/纪录
 │   └── main.ts              # 入口（仅 DEV 挂载 window.__game）
-├── tests/                   # Vitest 单测与固定种子仿真回归
-├── docs/                    # design.md, balance.md, architecture.md, screenshots/
+├── tests/                   # Vitest 单测与固定种子仿真回归（24 个测试文件）
+├── docs/                    # design.md, balance.md, architecture.md, screenshots/, superpowers/
 ├── CHANGELOG.md / AGENTS.md / README.md / CONTRIBUTING.md / CREDITS.md / LICENSE
 ```
 
 ## 6. 测试与 CI 策略
 
-- `npm run lint`（Biome）+ `npm run check:credits`（版权与素材登记检查）+ `npm run test`（Vitest，含守恒、互斥、直线箭、近战 HP、Boss 躲锤/狂暴/增援、生成器不变量与固定种子胜率梯度断言）+ `npm run build`（tsc + Vite）。
-- 所有 PR 必须 CI `check` 绿并 Squash 合并进 `main`；`main` push 自动部署 GitHub Pages（生产 `base = '/number-gate-legion/'`）。浏览器交付前必须做真实鼠标/键盘点击与拖拽的黑盒验收（不用 JS `.click()` 代替鼠标以覆盖指针捕获路径）。
+- `npm run lint`（Biome）+ `npm run check:credits` + `npm run test`（Vitest：守恒与兵种桶隔离、四弹种与在飞箭锁定、穿透/溅射规则、红矛挡柱、五 Boss FSM 与互斥令牌、四类段衔接与无尽不 victory、六主题与无尽生成不变量、蓝兵绕柱、`dangerCostAtX` 与双模式固定种子严格梯度断言）+ `npm run build`（`tsc --noEmit` + Vite）+ `npm run typecheck`。
+- 所有 PR 必须 CI `check` 绿并 Squash 合并进 `main`；`main` push 自动部署 GitHub Pages（生产 `base = '/number-gate-legion/'`）。浏览器交付前必须在全新隔离上下文用真实鼠标/键盘做黑盒验收（不依赖生产环境的 `__game`）。

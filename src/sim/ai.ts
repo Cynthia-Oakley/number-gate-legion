@@ -237,7 +237,7 @@ export function createBot(kind: BotKind, seed = 1): (world: World, dt?: number) 
       const ax = world.anchorX;
       const b = world.level.bounds;
       if (seenFor >= reactionDelay) dodgeCommitted.add(boss.id);
-      if (!dodgeCommitted.has(boss.id) && Math.abs(ax - boss.lockX) >= safeHalf) continue;
+      if (!dodgeCommitted.has(boss.id)) continue;
 
       const targetRight = boss.lockX + safeHalf + 0.6;
       const targetLeft = boss.lockX - safeHalf - 0.6;

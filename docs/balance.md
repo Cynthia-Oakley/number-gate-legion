@@ -1,144 +1,218 @@
 # 数值模型与平衡手册（docs/balance.md）
 
-本文解释 v0.2.0 的数值公式、平衡定律与仿真结果。**所有可运行参数的唯一真相源（SSOT）是 `src/config/balance.ts`（战斗与上限参数）和 `src/config/levels.ts`（`LEVEL_CURVE` 关卡曲线与投放池）**。本文不维护第二份完整参数手抄表；下面的胜率表是固定种子实测报告数据，改动参数后请重跑 `npm run sim` 更新报告。
+本文解释 v0.3.0 的数值公式、平衡定律与双模式仿真报告。**所有可运行参数的唯一真相源（SSOT）是 `src/config/balance.ts`（战斗与上限参数）和 `src/config/levels.ts`（`LEVEL_CURVE` 关卡/无尽曲线与 `LEVEL_THEMES` 主题池）**。本文不维护第二份完整参数手抄表；第 9 节表格为固定种子实测报告数据（附样本量、种子范围与 95% Wilson 置信区间），改动参数后请重跑 `npm run sim` 更新。
 
-## 1. 核心账本：一级兵当量 `E` 与兵阶 `tier`
+## 1. 核心账本：当量 `E`、兵阶 `tier` 与兵种权重 `hpMul`
 
-设全局合并比 `K = tier.mergeK`（默认 3），兵阶 `t`（整数 `≥1`）单兵属性：
-- 最大生命 `maxHp(t) = hp1 * K^(t-1)`（蓝 `hp1 = archer.hp`，红用 `red.baseHp`）
-- 单兵单支箭基础伤害 `= archer.damage * K^(t-1)`（再乘武器乘区，见第 3 节）
-- 队伍一级兵当量 `E = Σ K^(btier_i - 1)`（整数精确计算，不受 `Number` 浮点尾差影响；实际关卡远低于 `Number.MAX_SAFE_INTEGER`）
+设全局合并比 `K = tier.mergeK`（默认 3），兵阶 `t`（整数 `≥1`）：
 
-### 定律 1：规模—品阶守恒定律（Conservation of Aggregate Power）
-因为单兵生命和单兵伤害都正比于 `K^(t-1)`，所以 **恰好 `K` 个 tier `t` 的兵在 DPS 与 HP 上严格等价于 `1` 个 tier `t+1` 的兵**。
-- 合并只把模型槽位数减少 `K-1`，不改变总当量 `E`。
-- 吃 `+N` 使 `E` 精确增加 `N`；吃 `×m` 使 `E` 精确乘以 `m`；任何超编收敛都不会吞掉逻辑收益。
-- 残血合并按比例继承血量（`avgHpRatio = mean(hp_i / maxHp_i)`），新 `hp = maxHp(t+1) * avgHpRatio`，不凭空回满血。
-- 场上模型槽位数硬上限：蓝 `limits.blueSlotCap`（默认 160），红 `limits.redSlotCap`（默认 180）。未超上限时 `+N` 逐个补 Lv1 模型，画面能看到队伍变宽变厚；超上限才自动升阶。
+### 蓝兵（`squad.ts`）
+- 单兵最大生命 `maxBlueHp(t) = archer.hp * K^(t-1)`；单支箭基础伤害 `archer.damage * K^(t-1)`（再乘武器/弹种乘区，见第 3 节）；近战反击 `blueMeleeBaseDamage * K^(t-1)`。
+- 蓝方一级兵当量 `blueEquivalent = E = Σ K^(btier_i - 1)`（HUD 大数字显示的“总战力”即 `E`）。
+- **守恒定律 1（规模—品阶守恒）**：`K` 个 tier `t` 蓝兵与 `1` 个 tier `t+1` 蓝兵的总生命与基础总伤害严格相等。只有模型槽位数超过 `limits.blueSlotCap` 才按同 tier `K 合 1` 收敛，并继承参与者平均 `hpRatio`（残血合并按 `avgHpRatio` 继承，不凭空回满血）。
+- `+N` 使 `E` 精确增加 `N`；`×m` 使 `E` 精确乘 `m`；加兵成本用 `distributeBudgetCanonical(n, K)`（base-`K` 进制 `n = Σ d_t K^(t-1)` 拆成 `O(log_K n)` 个批次）与带权重 `count` 桶合并，**不物化 `n` 个对象**，逻辑当量可以滚到 K/M/B 甚至更大而渲染槽位恒 ≤ `blueSlotCap`（默认 160）。
 
-### 定律 2：复杂度与逻辑规模解耦定律（为什么无限膨胀不会卡死电脑）
-只限制“渲染多少个模型”还不够——如果吃一个高关卡的 `+2,500,000` 门时程序还创建 250 万个兵对象再合并，CPU 照样爆炸。实测在修复前，一次 `+5,000,000` 当量加兵耗时 **2005ms**。
-本实现的处理：
-- 未超容量：直接补 `n` 个 Lv1 槽位（此时 `n ≤ cap ≤ 160`，循环极小）。
-- 一旦超容量：用 `distributeBudgetCanonical(n, K)` 做 **base-`K` 进制拆分**——把 `n` 按 `n = Σ d_t * K^(t-1)`（`d_t ∈ 0..K-1`）直接拆成 `Σ d_t`（仅 `O(log_K n)` 个）对应 tier 的批次单位，再放入桶内做同 tier `K 合 1` 收敛。
-- 因此加兵成本与 `n` 无关。乘法门 `×m` 同样采用**带权重 `count` 的桶记录 + 自下而上按 base-`K` 进位（`floor(W/K)` 进高一阶、`W%K` 留本阶）**的纯算术合并：不物化 `m` 份中间对象（终审核实旧实现吃 `×1,000,000` 会因分配上亿对象卡死/OOM，修复后 `×1,000,000` 毫秒级完成且 `E` 精确乘算）。
-- 实测 `+5,000,000` 当量与满 160 槽位 `×1,000,000` 均在 **< 50ms** 断言内完成（CI 实测几毫秒），且 `E` 精确守恒。
+### 红兵（含兵种 `hpMul` 权重）
+- 兵种 `rkind` 的血量预算倍率 `hpMul(rkind) = cfg.redKinds[key].hpMul`（melee/rusher/thrower 为 1，shield 为 2，参数以 `balance.ts` 为准）。
+- 红兵单兵最大生命 `maxRedHp(t, rkind) = red.baseHp * hpMul(rkind) * K^(t-1)`；红方当量 `redEquivalent = Σ K^(rtier_i - 1) * hpMul(rkind_i)`。
+- 桶键为 `${rkind}:${tier}`（带权重 `count`），不同 `rkind` 之间绝不合并，同桶 `K 合 1` 守恒该 `rkind` 的 `redEquivalent`。
+- **超 `redSlotCap` 进位压缩纯守恒**：合并后超出模型槽位上限时，对各桶做自下而上的满 `K` 进位（`floor(W/K)` 进高一阶、`W%K` 留本阶，其中 `W` 为该 tier 权重模型数），不执行“不足 `K` 也提前合成高阶”的非 `K` 兜底——因此压缩前后 `redEquivalent` 不增不减（守恒测试锁定）。
+- `spawnRedGroupBudget(budget, rkind)`：先取 `tierBudget = floor(budget / hpMul)` 再 `distributeBudgetCanonical(tierBudget, K)` 生成批次，若各组 `budget` 能被 `hpMul` 整除（见 5.3 生成器对齐），刷入后该组贡献的 `redEquivalent` **精确等于 `budget`**（关卡测试在 `World` 中实刷验证）。
+- 场上模型槽位硬上限：蓝 `limits.blueSlotCap`（160）、红 `limits.redSlotCap`（180）、敌红矛 `limits.maxEnemyShots`、地面危害 `limits.maxHazards`、在飞蓝箭 `arrow.maxActive`。
 
-## 2. 数字门临界与顺序公式
+## 2. 数字门临界、互斥与顺序公式
 
-比较加法门 `+k` 与乘法门 `×m`（当前一级兵当量为 `E`）：
-- `×m` 优于 `+k` 的条件：`mE > E + k` ⇒ **临界当量 `E* = k / (m - 1)`**。`E < E*` 选加法门，`E > E*` 选乘法门。
-- **先加后乘**：同一批门若能连续吃到，先 `+k` 后 `×m` 得 `m(E+k)`，比先乘后加多 `k(m-1)`。
-- 本作的 `×m` 是对**当前全队当量**翻倍/翻三倍，并在超编时守恒升阶，因此吃 `×m` 不会因为超 160 模型而亏战力。
-- 互斥门组（`groupId`）中吃到了哪一扇取决于先接触哪一扇，故玩家把阵型中心对准想要的那一列是核心技巧。
+比较加法门 `+k` 与乘法门 `×m`（当前 `E`）：
+- `×m` 优于 `+k` 的条件：`mE > E + k` ⇒ 临界当量 `E* = k / (m - 1)`。`E < E*` 选加法，`E > E*` 选乘法。
+- 先加后乘 `m(E+k)` 比先乘后加多 `k(m-1)`。
+- 两列互斥抉择门（`columnsX` 两列共享 `groupId`）把 `×m` 与 `+k` 放在同排不同 X 上，让玩家横向站位做真实取舍；`supply` 段把抉择排数 +1 并提高 `mulChance` 与武器门扇数。
 
-## 3. 武器乘区与理论 DPS
+## 3. 四弹种武器乘区与理论/实测 DPS
 
-武器等级 `w`（吃青色武器门累加）提供两条成长线：
-1. 单箭伤害倍率 `weapon.damageMul^w`（`damageMul` 默认 1.25）；
-2. 平行箭流数 `streamCount(w) = min(maxStreams, 1 + floor(w / streamsEveryLevels))`（默认每 3 级 +1 流，最多 5 流），多流按 `streamSpacing` 横向对称排开。
+武器等级 `w`（吃武器门 `value` 累加）提供：
+1. 单箭伤害倍率 `weapon.damageMul^w`；
+2. 平行箭流数 `streamCount(w) = min(maxStreams, 1 + floor(w / streamsEveryLevels))`。
 
-理论总 DPS（不计未命中/过杀的理想上限）：
+当前弹种 `kind = world.weaponKind` 提供 `kind.damageMul` 乘区与命中特效。单箭伤害快照（`updateBlueShooting` 发射瞬间写入 `admg`）：
 ```
-DPS_theory(E, w) = E * archer.damage * weapon.damageMul^w * streamCount(w) / archer.fireInterval
+dmg(kind, tier, w) = archer.damage * K^(tier-1) * weapon.damageMul^w * weaponKinds[kind].damageMul
 ```
-- 实现入口：`world.getTheoreticalDps()`，与 `DPS_theory(world.blueEquivalent, world.weaponLevel)` 公式一致（有单测锁定）。
-- **站位对折损的影响（数字诚实）**：箭沿 `(0, +arrowSpeed)` 直飞、不索敌。打单体 Boss 时只有横向落在 Boss 半径 `bodyRadius` 内的平行箭能命中；打宽排红兵时更多平行箭流能横向覆盖更大面。因此面板同时给出“理论 DPS（含装备）”和“近 3 秒实测 DPS”供对照。
-
-## 4. 近战与锤击伤害模型
-
-### 近战按 HP 单体互殴
-- 红兵贴身（距离 ≤ `meleeRange`）后停止追击防止完全重叠；每次 `attackInterval` 冷却到点打**最近 1 个**蓝兵 `red.damageBase * K^(rtier-1)` 点伤害。
-- 蓝兵按 `blueDamageInterval` 对贴身最近 1 个红兵反击 `K^(btier-1) * blueMeleeBaseDamage` 点伤害。
-- 高阶兵血厚不被低级兵 1 换 1 白嫖，但由于每次只打一个目标，近战交换比随模型数近似线性变化（不会群体 AoE 一下秒一圈导致非线性崩盘）。
-
-### 锤击真实伤害与兵阶抗锤红利
-- Boss 锤击落点 `(lockX, lockZ)` 在 `windup` 开始时锁定玩家当前 `anchorX, anchorZ`，半径 `boss.slamRadius`，前摇 `windup` 秒内不再移动。
-- 圈内每个蓝兵扣 `boss.slamDamage`（真实伤害扣 `bhp`，HP ≤ 0 才死），不是“无条件抹杀”。
-- 第 `lvl` 关第 `s` 段锤伤公式：`slamDamage = round(curve.slamDamageBase * levelGrowth^(lvl-1) * segmentGrowth^(s-1))`。
-- 数值含义：满血 Lv1 兵一锤必死，但高阶兵 `maxHp = hp1 * K^(t-1)` 可硬扛残血——**合成升阶直接把“闪避失败的惩罚”从高概率团灭变成掉一部分兵**，与守恒律不冲突。
-
-## 5. 纯横向可躲避不等式（几何红线）
-
-玩家只能横向移动（横向速度 `moveSpeed`）。红圈锁在锚点位置（锁点相对玩家初始纵向偏移近似 0）时，安全躲避条件为：
+面板理论总 DPS（`world.getTheoreticalDps()`）：
 ```
-moveSpeed * (windup - reactionDelay) > slamRadius + 余量
+DPS_theory(E, w, kind) = E * archer.damage * weapon.damageMul^w * weaponKinds[kind].damageMul * streamCount(w) / archer.fireInterval
 ```
-同时桥面必须给“圈心位于任意位置（含路缘）”留出横移空间——若圈心就在道路正中央 `x = 0`，最大横向撤离距离上限是路半宽 `halfWidth`：
+- 单兵位于冰面内时冷却递减速率乘 `freeze.shootRateMul`（等效射速变慢），离开冰面立即恢复。
+- 弹种特效换算（参数见 `balance.ts` 的 `weaponKinds`）：
+  - `fire`：溅射伤害 `splash = dmg * fire.splashRatio`，半径 `fire.splashRadius`（不含主目标，不连锁）→ 对密集红群总输出倍增，对单体 Boss 为 `dmg`（溅射不作用于 Boss/石柱）。
+  - `ice`：减速时长 `ice.slowDuration` 秒，期间红兵移速 `* ice.slowMul`、近战/投矛冷却速率 `* ice.slowMeleeMul`。
+  - `pierce`：总可命中目标数最多 `pierce.pierceMaxTargets`（`apierce` 初始为 `pierceMaxTargets - 1` 次穿透额外名额），命中任意类型目标都扣 1 次名额。
+
+## 4. 近战、兵种克制、红矛与危害伤害公式
+
+- **近战单体互殴**：红兵贴身 `meleeRange` 内每 `attackInterval` 秒打最近 1 个蓝兵 `red.damageBase * kcfg.damageMul * K^(rtier-1)`；蓝兵按 `blueDamageInterval` 反击 `K^(btier-1) * blueMeleeBaseDamage`。投矛兵（`thrower`）跳过近战攻击，只投矛。
+- **盾兵箭减伤**：蓝箭命中 `rkind === shield` 时实际扣血为 `dmg * redKinds.shield.arrowTakenMul`（近战与溅射扣血不走 `arrowTakenMul`）。
+- **红矛投射物**：投矛瞬间速度 `(tx/len, tz/len) * red.enemyShotSpeed` 直飞，单矛伤害 `edmg = red.enemyShotDamageBase * K^(rtier-1)`；命中蓝兵扣 `edmg` 真实 HP，命中存活石柱 AABB 直接销毁（石柱掩体挡矛），寿命 `enemyShotLife` 秒。
+
+### 五类 Boss 与危害伤害模型
+- **锤击**：`windup` 开始锁定 `(lockX, lockZ)`、半径 `boss.slamRadius`，结算时对圈内蓝兵各扣 `boss.slamDamage * bossKinds.hammer.slamDamageMul`。
+- **冲撞三角波与相位脉冲**：`active` 已进行时间 `elapsedActive = activeDuration - timer`，周期 `T = 2 * span / speed`：
+  ```
+  phase = elapsedActive mod T
+  off   = phase < T/2 ? phase * speed : (T - phase) * speed
+  boss.z = lockZ - 1 + clamp(off, 0, span),  boss.x = lockX
+  ```
+  脉冲伤害次数用 `expectedPulses = min(128, floor(elapsedActive / max(0.05, pulseInterval)))` 追平 `phaseCount`，大步长（如无头仿真慢帧 `dt`）不漏脉冲。单次脉冲对满足 `|bx - lockX| ≤ width/2` 且 `|bz - boss.z| ≤ bodyRadius + 0.8` 的蓝兵扣 `dmg = boss.slamDamage * charger.damageMul` 真实伤害（计入 `powerLostSlam`）。
+- **火池 `burn`**：持续 `burn.duration` 秒，每 `burn.tickInterval` 秒对半径 `burn.radius` 内每个蓝兵扣 `boss.slamDamage * burn.damageMul`（`tickTimer` 累加循环保证大步长不漏跳伤，单次循环护栏上限保护）。覆盖率上限：
+  ```
+  Σ(π * radius²) + π * newRadius²  满足  area / (roadWidth * burn.windowDepth) ≤ burn.maxCoverage
+  ```
+  不满足时 `addHazard` 拒绝加入（返回 `null`），确保路面留有可站空间。
+- **冰面 `freeze`**：不直接扣血，面积覆盖上限用 `freeze.maxCoverage` 同样保护；只减速（见 3 节与 `design.md`）。
+- **落石 `meteor`**：进入 `active` 立即发射第 1 波，之后每隔 `interval` 秒发射一波（`dueWaves = min(64, 1 + floor(elapsedActive / max(0.05, interval)))` 按相位计数补发；当 `elapsedActive` 到达 `activeDuration` 整倍数时该时刻波次计入，当前默认参数 `activeDuration=1.8, interval=0.6` 一轮为 `t=0, 0.6, 1.2, 1.8` 共 4 波），每波发射 `perWave` 颗预警圆盘。预警圆盘初始 `remaining = meteor.fallTime`，每 tick 减 `dt`，归零时爆炸对半径 `meteor.radius` 内蓝兵扣 `boss.slamDamage * meteor.damageMul` 并移除。
+
+## 5. 多 Boss 血量/份额拆分、预算对齐与关卡自相似缩放
+
+### 5.1 多 Boss HP 与份额拆分公式（`levelGen.ts`）
+- `bossSpawnHp(baseHp, kindMul, n, isElite, curve)`：
+  ```
+  HP = max(1, round(baseHp * kindMul * (n === 2 ? dualBossHpMul : 1) * (isElite ? eliteBossHpMul : 1)))
+  ```
+  其中 `kindMul = curve.bossKindHpMul[kind]`。两只 Boss 时单只 HP 乘 `dualBossHpMul` 折扣，避免双 Boss 总血量直接翻倍秒杀；`elite` 再乘 `eliteBossHpMul`。
+- `splitBossShares(total, count)`：正整数均分，`base = floor(total/count)`，余数 `rem = total - base*count` 分给前 `rem` 个份额 `+1`，**保证 `Σ shares === total` 精确且任意两份差 ≤ 1**。`escort` 与 `reinforceBudget` 都按此分摊到各只 Boss；第二只 `initialDelay = curve.secondBossDelay`。
+
+### 5.2 兵种预算 `hpMul` 整除对齐
+设某组非近战兵原始分到的预算为 `b`，`hpMul` 为整数 `≥1`，对齐后 `a = b - (b % hpMul)`；把所有非近战组舍去的余量 `Σ(b - a)` 加进近战组（`hpMul = 1`）：
+- 每组 `a` 均为 `hpMul` 整数倍 → 该组刷入后 `redEquivalent` 贡献精确为 `a`。
+- 所有组 `a` 之和 `= 原各组预算之和` → 段总投入预算守恒（Boss 段满足 `Σ m.budget + Σ boss.escort === redBudgetFor`）。
+
+### 5.3 关卡模式自相似缩放律
+设关卡公共因子 `FL(lvl) = levelGrowth^(lvl-1)`，段因子 `FS(s) = segmentGrowth^(s-1)`：
+- Boss 基础 HP `bossHpFor = round(bossHpBase * FL * FS)`（再经 5.1 的 `bossSpawnHp`）。
+- 段红兵总预算 `redBudgetFor = round(redBudgetBase * FL * FS)`；`mobTotal = totalRedBudget - escortTotal`（非 Boss 段按 `supplyMobScale` 或 `ambushMobMul` 缩放）。
+- 增援基础预算 `reinforceBudgetFor = round(reinforceBudgetBase * FL * FS)`。
+- 初始一级兵当量 `E0 = round(initialEBase * FL)`；`+N` 门面值只乘 **`FL`**（`gateAddScale`，不叠 `FS`）；石柱 HP 乘 `FL`（第 1 关保留 3 与 799 的精确比例）。
+- 玩法差异主要由第 8 节主题与段结构承担，`FL` 只保证跨关基础量级匹配。
+
+## 6. 纯横向可躲避不等式与防无限拉锯
+
+- 大锤安全躲避条件：`moveSpeed * (windup - reactionDelay) > slamRadius + 余量`（含蓝兵阵型半宽余量），且 `slamRadius + 余量 < bounds` 半宽 9（当前参数满足并有路缘 `x=±8.8` 双向测试）。
+- 冲撞道躲避条件：纯横向 `moveSpeed` 可在 `charger.windup` 内从 `|x - lockX| ≤ width/2` 走出车道半宽（车道比锤圈窄很多，红道清晰可见）。
+- 冰面只减速不扣血，火池有覆盖率上限，落石圈半径小且分散——不会形成全路面无解覆盖。
+- **防无限平局三件套**：每只 Boss 独立持续红兵增援（按 `reinforceInterval` 刷近战兵消耗挂机/低输出玩家）、Boss 存活超 `enrageSeconds` 后新一次前摇缩短（`windup * enrageWindupFactor`）、`recover` 横向追身便于输出。Boss 段 `anchorHoldZ` 停线让玩家必须击杀 Boss 才能推进（非 Boss 段虽能整备推进，但 Boss 段全清不完就走不了）。
+
+## 7. 无尽模式缩放公式与防超指数原则
+
+无尽独立指数因子 `ES(idx) = curve.endlessGrowth^(idx - 1)`（`idx` 为无尽段号 `1..∞`）：
+
+| 项目 | 无尽缩放公式 | 防失控原则 |
+|---|---|---|
+| Boss 基础 HP | `bossHpBase * endlessBossGrowth^max(0, idx - endlessBossHpRampStartIndex)`（再乘 `bossSpawnHp` 的 dual/elite 系数） | 用 `endlessBossGrowth` 与红兵预算 `ES` 解耦，前 `endlessBossHpRampStartIndex` 段斜坡平缓，中后段 Boss 血量足以活过前摇放出技能 |
+| 红兵 mob 预算与增援预算 | `round(redBudgetBase * ES)`、`round(reinforceBudgetBase * ES)` | 按 `ES` 缩放，经 5.2 对齐守恒 |
+| `slamDamage`（驱动锤击/冲撞/火池/落石伤害） | `round(slamDamageBase * endlessSlamGrowth^(idx-1))` | 使高段 Boss 技能与地面危害对高兵阶血量仍有威胁 |
+| `+N` 门与微门链面值 | 乘 `endlessAddGrowth^(idx-1)` | 独立控制线性补兵跟量 |
+| 石柱 HP | 乘 `ES` | 高段石柱不脆化秒碎 |
+| 武器门 `value` | **恒为 `curve.weaponGateValue`（= 1），绝不乘任何段指数** | 防止 `weapon.damageMul^w` 叠加在段指数上形成**双重指数超指数爆炸** |
+| 无尽武器门数量与门种结构 | 每段武器门数固定 `endlessWeaponGates`；`endlessRightMulGate=false` 关闭每段保底非互斥 `×2` 右柱门（改为普通 `+N` 奖励门）；抉择乘法门概率 `endlessMulChance` | 抑制每段稳定 `×2` 复利滚出天文当量，使生存曲线可被数值曲线约束 |
+
+- 段计划 `zStart(idx) = (idx - 1) * curve.endlessSegmentLength`，`bossTriggerZ = endZ = zStart + endlessSegmentLength - bossEngageOffset`，与关卡段结构完全共用 `buildSegmentContent`（DRY，规则不漂移）。
+- 无尽没有胜利终点，生存深度指标为坚持段数、击败 Boss 数与存活秒数；打满 `--endless-max-seconds`（默认 300s）未死的局计 `timeout=true` 并列入平均段数统计、同时单列「打满限时未死」局数（生存指标是下限估计）。
+
+## 8. 五档机器人与危险感知评分模型
+
+代码：`src/sim/ai.ts`（`createBot` / `dangerCostAtX` / `runHeadlessLevel`）与 `scripts/sim-balance.ts`。步长默认 `dt = 1/30s`（连续线段扫掠不隧穿、Boss 相位计数不漏脉冲/波次），关卡默认限时 `200s`、无尽默认 `300s`；超时不算胜利。
+
+`dangerCostAtX(world, x)` 返回站位综合危险分（不含门收益，越小越安全）：
+- 火池内高额固定基础分 + 剩余时间因子；落石圈内按 `(1 - remaining/fallTime + 0.3)` 紧迫度给重分、外圈平滑过渡罚分（减少左右横跳）；冰面轻度罚分（`12` 量级）。为避免“锚点在池外但两侧兵站池里”，按当前蓝兵数与 `spacingX` 估计阵型半宽 `fp`（封顶），在 `x - fp, x, x + fp` 三点取平均。
+- 大锤 `windup` 圈内重罚；冲撞 `windup/active` 纵向红道内重罚；锚点周围红兵密度惩罚（上限封顶防淹没其它项）；对每颗在飞红矛沿速度方向前看 `tLook = 0.45s` 的线段做投影距离预测，命中半径内加罚并设总上限。
+
+站位评分（`bestScoredX`，`smart` 取 25 个均匀采样点+当前 X+门 X+Boss X 候选，`casual` 取 9 个加噪声）：
 ```
-slamRadius + 可接受余量(如 1.5) < halfWidth = (bounds.maxX - bounds.minX) / 2
+score(x) = gateBenefitAtX(world, x) - dangerWeight * dangerCostAtX(world, x) - alignWeight * |x - targetBoss.x| - travel * |x - anchorX| (+ noise)
 ```
-- 默认 `bounds.minX=-9, maxX=9`（半宽 9）、`slamRadius = 6.2`：`6.2 + 1.5 = 7.7 < 9` 成立。
-- `tests/boss-segments.test.ts` 在左右两侧路缘（`x=±8.8`）实测纯横向移动可在前摇结束前逃出红圈。
-- 注意 `windup` 狂暴缩短（见第 7 节）会使上述不等式对慢反应玩家失效——这正是狂暴惩罚的来源。
+其中 `gateBenefitAtX` 按武器边际 DPS 倍率增益（含 `weaponStreamCount` 变化与低级武器加成）、`+N` 相对增益 `value/E`、`×m` 相对增益 `m-1` 计算，按 `groupId` 取组内最优避免重复计互斥门，并对横向距离与前方距离衰减；`targetBoss` 取当前 HP 最低的 Boss（集火快速减员双 Boss）。
 
-## 6. 自相似关卡缩放律（多关卡无限循环不崩的关键）
+五档画像：
+- `idle`：永远 `dx = 0`；`random`：0.3–1.2s 换随机目标点纯乱走。
+- `greedy`：优先牌面 `value` 最大的 `unit` 门（含 `+10` 压过 `×3`），不主动选武器门；大锤/冲撞预警慢半拍躲（0.55–1.1s），当前位置危险过高时挪向低危险点。
+- `casual`：躲锤反应 0.2–0.8s 延迟、余量较小；每 0.25–0.8s 才重算一次目标点并加随机噪声，`dangerWeight` 低，会忍受部分危险吃门（模拟普通玩家）。
+- `smart`：躲锤/躲冲撞道反应 0.03–0.07s（在 `reactionDelay` 反应延迟内机器人不执行紧急躲避，模拟真实反应时间；`casual`/`greedy` 因此更常在延迟中吃到锤边/冲撞）且选两侧 `dangerCostAtX` 更低的一侧圈外站位（等前摇结束再回，不提前走回圈），非紧急前摇用候选评分平滑绕开持续火池/落石/红矛，高 `dangerWeight` 并优先贴近残血 Boss 列射击。
 
-设关卡公共指数因子 `FL(lvl) = levelGrowth^(lvl-1)`，段因子 `FS(s) = segmentGrowth^(s-1)`：
-- Boss HP：`round(bossHpBase * FL(lvl) * FS(s))`
-- 段红兵当量总预算：`round(redBudgetBase * FL(lvl) * FS(s))`（切分为 Boss 护卫与若干 mob group，切分用最大余数法保证整数总和精确等于预算；各组预算用 base-K 进制分配成高血量红兵）
-- 红兵单次增援预算：`round(reinforceBudgetBase * FL(lvl) * FS(s))`
-- 初始一级兵当量 `E0(lvl) = round(initialEBase * levelGrowth^(lvl-1))`
-- `+N` 门面值与微门链面值：只乘 **`FL(lvl)`**（`gateAddScale(level, s)` 与段号无关）
-- 石柱 HP：`round(pillarLowHp * FL)` 与 `round(pillarHighHp * FL)`（故第 1 关严格显示 `3` 与 `799`，更高关卡同步变厚）
+## 9. 实测双矩阵报告（v0.3.0 正式校准结果）
 
-### 仿真校准中实测验证的三条“反自相似陷阱”（后来者调参必读）
-1. **不能给 `+N` 门面值叠加段因子 `FS(s)`**：段内玩家还吃 `×m` 乘法门与武器升级，若 `+N` 再按 `FS(s)` 放大，玩家局内 E 会滚出比 Boss HP 快得多的正反馈（实测曾出现高关卡纯挂机 20% 胜率！）。把 `+N` 收敛为只随 `FL(lvl)` 缩放后，挂机胜率在全关卡稳定为 **0%**。
-2. **固定数值的 `799` 石墙在跨关卡时不能永不缩放**：高关卡玩家伤害大了几万倍后固定 `799` 墙一帧即碎、后面藏着的 `×m` 大奖门变成白送，破坏各关一致性。石柱 HP 必须同乘 `FL(lvl)`（保留第 1 关的 3/799 原貌，其他关数字诚实显示缩放后血量）。
-3. **武器拾取区域过窄会导致跨关命运分叉**：武器门是强乘区，若拾取盒和普通小门一样窄，阵型槽位数因进制取整差几个就会“擦边捡到/错过”武器，造成低关与相应高关轨迹意外分叉。武器门采用独立加宽的拾取半宽（`weaponHalfWidth`）并让画面宽度同步匹配，减少二元运气分叉。
+运行命令：`npm run sim -- --seeds 30`（关卡 seed `1001..1030` 共 30 个、每格 30 局；无尽 seed `5001..5030` 共 30 个、每格 30 局；关卡限时 200s、无尽限时 300s、步长 `1/30s`）。以下数字为该命令实测原样记录（参数值 SSOT 在 `src/config/`）。
 
-### 关于跨关卡剩余波动的诚实说明
-由于 `levelGrowth`（如 1.6）与合并进制 `K=3` 不是同一底数、门面值与初始当量取整，不同关卡在高当量下 base-3 余数分布略有差异，各关卡同档 bot 胜率存在约 ±10–20 个百分点的自然浮动，但整体梯度与 `smart` 高位稳定性保持完好（见第 9 节实测表）。
+**全局护栏实测**：六关全部 900 局关卡仿真 **0 超时**（无靠超时判负或平局）；全部关卡+无尽 1050 局中蓝模型峰值最大 **160**（上限 160）、红模型峰值最大 **73**（上限 180），非有限 `anchor/E` 帧数 **0**。
 
-## 7. 防无限平局机制：持续增援 + 狂暴计时
+### 9.1 关卡模式胜率矩阵（第 1–6 关对应六主题，30 seeds）
 
-Boss 战不能出现“打不死 Boss 但也永远不挨揍”的 240 秒平局。仿真中发现：若 Boss 战只有周期性单个红圈，任何会跑出圈的 bot 都不会死，弱输出局只能拖到超时；同时固定逃跑距离还会与锁点形成**两点往返周期共振（极限环）**，圈外存活模型永远满血。
+| 关卡（主题） | idle 胜率（95% Wilson CI） | random 胜率（CI） | greedy 胜率（CI） | casual 胜率（CI） | smart 胜率（CI） | `smart − random` | 胜局均时 / 平均击杀 Boss（smart） |
+|---|---:|---:|---:|---:|---:|---:|---|
+| 第 1 关（初阵试炼） | 0.0% | 6.7%（1.8–21.3%） | 83.3%（66.4–92.7%） | 100.0%（88.6–100%） | **100.0%（88.6–100%）** | +93.3pp | 46.6s / 3.00 |
+| 第 2 关（铁盾冲锋） | 0.0% | 30.0%（16.7–47.9%） | 83.3%（66.4–92.7%） | 100.0%（88.6–100%） | **100.0%（88.6–100%）** | +70.0pp | 55.9s / 4.10 |
+| 第 3 关（冰原冻土） | 0.0% | 33.3%（19.2–51.2%） | 33.3%（19.2–51.2%） | 93.3%（78.7–98.2%） | **93.3%（78.7–98.2%）** | +60.0pp | 59.4s / 4.77 |
+| 第 4 关（烈焰灼土） | 0.0% | 16.7%（7.3–33.6%） | 46.7%（30.2–63.9%） | 93.3%（78.7–98.2%） | **86.7%（70.3–94.7%）** | +70.0pp | 57.2s / 4.50 |
+| 第 5 关（落石枪林） | 0.0% | 26.7%（14.2–44.4%） | 43.3%（27.4–60.8%） | 80.0%（62.7–90.5%） | **73.3%（55.6–85.8%）** | +46.6pp | 54.8s / 3.67 |
+| 第 6 关（双雄争霸） | 0.0% | 23.3%（11.8–40.9%） | 50.0%（33.2–66.8%） | 90.0%（74.4–96.5%） | **86.7%（70.3–94.7%）** | +63.4pp | 69.3s / 7.57 |
 
-本实现用三重机制配合解决：
-1. **持续红兵增援**：Boss 携带随 `FL*FS` 缩放的 `reinforceBudget`，每 `reinforceInterval` 秒在玩家与 Boss 之间刷一组横向铺开的红兵（参数 `reinforceCols/reinforceSpacing` 控制排面宽度，不全部挤在对 Boss 的单列弹道上）并立即追击。输出/站位太差的队伍会被近战按 HP 持续消耗至团灭。
-2. **Boss 狂暴计时**：Boss 存活超过 `boss.enrageSeconds`（默认 20s）后，新一次前摇缩短为 `windup * enrageWindupFactor`（默认 ×0.55），慢反应玩家开始吃锤。打得快的队伍根本见不到狂暴。
-3. **Boss 硬直追身**：`recover` 阶段 Boss 以 `chaseXSpeed * 1.25` 横向向玩家靠拢，让躲完锤的玩家能顺畅输出（避免 Boss 停在玩家火力线外导致磨血过慢）。
+各关全部 5 档的「终局 E 中位 / 平均峰值 E / 平均击杀 Boss 数 / 胜局均时」（超时全 0，直接从 `sim-balance.ts` 输出整理）：
 
-## 8. 无头仿真方法与五档机器人画像
-
-- 代码：`src/sim/ai.ts`（`createBot` / `runHeadlessLevel`）与 `scripts/sim-balance.ts`（`npm run sim`）。模拟层不 import `three` 与 DOM，所有随机使用可注入种子的 PRNG。
-- 步长：默认 `dt = 1/30s`（箭矢采用连续线段扫掠相交检测，不隧穿，因此大步长不影响命中几何），单局默认限时 200s；超时 `timeout=true` 且**计为非胜利**并在报告单列显示超时局数。
-- 每个 `seed` 生成确定性的对应关卡布局与 RNG 序列（`1001..1030`），检验跨布局的泛化表现；正式游戏内固定用 `levelSeed(level)` 让同关重开布局不变。
-- 五档策略定义：
-  - `idle`：横向永远 `dx=0`（但仍随关卡自动向前推进）。
-  - `random`（**瞎打**）：每隔 0.3–1.2s 在路面内随机抽一个横向目标点乱走，不选门不躲圈。
-  - `greedy`（贪心门奴）：只比牌面 `value` 数字大小（因此 `+10` 会压过 `×3` 因为 10 > 3），不主动拿武器、不主动对齐 Boss；会尝试慢半拍躲圈（每次前摇反应在 0.55–1.1s 抽取，安全余量较小且逐次随机）。
-  - `casual`（普通玩家）：每次前摇反应延迟在 0.2–1.0s 独立抽取，安全余量 1.2 加小幅随机（模拟人类偶尔走神）；优先吃收益不错的加/乘/武器门，Boss 战在候选横向点中兼顾 Boss 对齐与远离贴身红兵堆。
-  - `smart`（认真玩家）：前摇反应 0.03–0.07s、余量紧凑；按候选门对**含武器乘区的理论 DPS 的边际增益**减去横向赶路时间成本排序（按 `groupId` 去重）；非躲圈时走位贴近 Boss 并用候选站位避开贴身红兵堆。
-- 所有会躲圈的机器人一旦决定躲圈，在 `windup` 结束前**保持停在圈外**、等进入 `recover` 再回身输出（修正了早期仿真里“刚出圈就走回圈内挨砸”的假行为）。
-
-## 9. 实测胜率矩阵（v0.2.0 校准结果）
-
-运行 `npm run sim`（默认 `--seeds 30`，seed `1001..1030`，限时 200s）。下表为该版本参数实测输出：**全部 900 局超时数为 0**，全局蓝模型峰值 **160**（上限 160），红模型峰值 **62**（上限 180），单关平均无头 CPU 仅约 **16–50ms**，总耗时约 18 秒。
-
-| 关卡 | 指标项 | idle 挂机 | random 瞎打 | greedy 只认大字 | casual 普通 | smart 认真 |
+| 关卡 | 统计项 | idle | random | greedy | casual | smart |
 |---|---|---:|---:|---:|---:|---:|
-| 第 1 关 | 胜率 | 0.0% | 0.0% | 56.7% | 96.7% | 86.7% |
-|  | 平均存活/胜局均时 | 存活 8.4s | 存活 9.9s | 均时 55.8s | 均时 61.9s | 均时 54.6s |
-| 第 2 关 | 胜率 | 0.0% | 0.0% | 60.0% | 70.0% | 83.3% |
-| 第 3 关 | 胜率 | 0.0% | 0.0% | 43.3% | 63.3% | 86.7% |
-| 第 5 关 | 胜率 | 0.0% | 3.3% | 73.3% | 73.3% | 90.0% |
-| 第 10 关 | 胜率 | 0.0% | 16.7% | 86.7% | 100.0% | 100.0% |
-| 第 20 关 | 胜率 | 0.0% | 3.3% | 83.3% | 100.0% | 96.7% |
+| 第 1 关 | 胜局均时 | -（0 胜） | 41.2s | 54.5s | 45.8s | 46.6s |
+|  | 终局 E 中位 / 平均峰值 E | 0 / 8 | 0 / 39 | 268 / 550 | 3395 / 27548 | 3534 / 27914 |
+|  | 平均击杀 Boss | 0.00 | 0.10 | 2.60 | 3.00 | 3.00 |
+| 第 2 关 | 胜局均时 | -（0 胜） | 49.3s | 60.7s | 55.2s | 55.9s |
+|  | 终局 E 中位 / 平均峰值 E | 0 / 13 | 0 / 500 | 755 / 6213 | 18615 / 176296 | 20156 / 189534 |
+|  | 平均击杀 Boss | 0.00 | 1.00 | 3.43 | 4.10 | 4.10 |
+| 第 3 关 | 胜局均时 | -（0 胜） | 64.2s | 66.3s | 58.3s | 59.4s |
+|  | 终局 E 中位 / 平均峰值 E | 0 / 20 | 0 / 753 | 0 / 1553 | 30594 / 235908 | 34213 / 237895 |
+|  | 平均击杀 Boss | 0.00 | 1.60 | 1.87 | 4.77 | 4.77 |
+| 第 4 关 | 胜局均时 | -（0 胜） | 49.5s | 64.9s | 57.9s | 57.2s |
+|  | 终局 E 中位 / 平均峰值 E | 0 / 33 | 0 / 1211 | 0 / 1744 | 45567 / 335601 | 40204 / 353114 |
+|  | 平均击杀 Boss | 0.00 | 0.90 | 2.67 | 4.80 | 4.50 |
+| 第 5 关 | 胜局均时 | -（0 胜） | 60.8s | 62.4s | 57.0s | 54.8s |
+|  | 终局 E 中位 / 平均峰值 E | 0 / 52 | 0 / 3957 | 0 / 2757 | 47350 / 566901 | 28864 / 559238 |
+|  | 平均击杀 Boss | 0.00 | 1.67 | 2.37 | 4.03 | 3.67 |
+| 第 6 关 | 胜局均时 | -（0 胜） | 74.5s | 79.0s | 70.3s | 69.3s |
+|  | 终局 E 中位 / 平均峰值 E | 0 / 84 | 0 / 97837 | 1559 / 9827 | 827024 / 25732439 | 818196 / 41480742 |
+|  | 平均击杀 Boss | 0.00 | 2.40 | 4.30 | 8.03 | 7.57 |
 
-怎么读这张表（直接回答“瞎打胜率多少”）：
-- **完全挂机（不左右操作）在任何关卡胜率都是 0%**，平均 8–15 秒团灭。
-- **瞎打乱走（随机左右乱窜）在第 1、2、3 关胜率都是 0.0%**，第 5 关 3.3%，只有第 10 关（个别种子幸运吃到中路乘法门后雪崩）达到 16.7%，第 20 关又回到 3.3%；各关瞎打平均存活都只有约 10–25 秒、多数只能混掉 0–1 只 Boss（终局当量中位数均为 0），通关极不稳定。
-- **只挑牌面大数字、不主动凑武器/对齐 Boss 的贪心玩法**胜率在 43%–87% 之间波动——看运气能赢不少，但稳定性明显不如会走位对齐的玩法。
-- **认真玩家与普通玩家的胜率整体在 67%–100% 区间**，平均通关时间约 50–61 秒（既保留广告里 40–60 秒一局的爽快节奏，又让不走位/不选门的人真的赢不了）。
+### 9.2 六主题 Boss 类型与段类型分布（跨 30 种子聚合，证明不是数值乘常数）
 
-### CI 固定种子回归测试（`tests/balance-sim.test.ts`）
+| 关卡 | 平均段数/关 | Boss 类型分布（按 Boss 只数占比） | 段类型分布 | 双 Boss 段均值（个/关） |
+|---|---:|---|---|---:|
+| 第 1 关 | 4.00 | `hammer` 100.0%（共 90 只） | `ambush` 21.7% / `boss` 75.0% / `supply` 3.3% | 0.00 |
+| 第 2 关 | 5.03 | `charger` 39.8%, `hammer` 38.2%, `meteor` 10.6%, `burn` 5.7%, `freeze` 5.7%（共 123 只） | `ambush` 23.8% / `supply` 12.6% / `boss` 52.3% / `elite` 11.3% | 0.90 |
+| 第 3 关 | 5.03 | `freeze` 67.3%, `hammer` 11.5%, `charger` 9.0%, `burn` 6.4%, `meteor` 5.8%（共 156 只） | `ambush` 11.9% / `supply` 12.6% / `boss` 57.6% / `elite` 17.9% | 1.40 |
+| 第 4 关 | 5.03 | `burn` 66.0%, `hammer` 11.5%, `meteor` 10.3%, `freeze` 6.4%, `charger` 5.8%（共 156 只） | `ambush` 11.9% / `supply` 12.6% / `boss` 57.6% / `elite` 17.9% | 1.40 |
+| 第 5 关 | 5.03 | `meteor` 73.4%, `burn` 7.8%, `hammer` 7.8%, `freeze` 5.8%, `charger` 5.2%（共 154 只） | `ambush` 13.2% / `supply` 12.6% / `boss` 55.6% / `elite` 18.5% | 1.40 |
+| 第 6 关 | 6.03 | `meteor` 23.3%, `burn` 21.9%, `hammer` 20.4%, `freeze` 20.4%, `charger` 14.1%（共 270 只） | `ambush` 11.0% / `supply` 7.7% / `elite` 60.8% / `boss` 20.4% | 4.10 |
 
-为防止未来改配置导致难度崩坏，测试锁定以下确定性基准（不锁死小数点，只锁结构区间）：
-- 第 1 关 seed `1001..1020`（20 局）：`idle` 胜率 = 0，`random` ≤ 15%（当前实测 0），`greedy` 在 [25%, 85%]（实测 65%），`casual` ≥ 70%（实测 100%），`smart` ≥ 80%（实测 90%），`smart - random ≥ 0.6`。
-- 第 5、20 关 seed `2001..2012`（各 12 局）：`smart` ≥ 60%（当前实测均 100%）且与 `random` 差值 ≥ 0.4（实测差 100 个百分点）。
-- 另有全档位指令有限性、单步限速、模型数不超 cap 的护栏断言。
+### 9.3 无尽模式生存矩阵（5 bot × 30 seeds，seed `5001..5030`，限时 300s）
 
-## 10. 视觉兵种与渲染容量说明
+| 机器人 | 平均坚持段数 | 中位段数 | 最大到达段数 | 平均击败 Boss 数 | 平均存活秒数 | 打满限时未死局数 | 模型峰值（蓝/红） |
+|---|---:|---:|---:|---:|---:|---:|---|
+| idle 挂机不动 | 2.73 | 2.0 | 5 | 0.4 | 42.2s | 0 / 30 | 4 / 40 |
+| random 瞎打乱走 | 4.77 | 4.0 | 9 | 2.1 | 67.0s | 0 / 30 | 160 / 29 |
+| greedy 只认牌面 | 7.53 | 8.5 | 11 | 4.1 | 143.4s | 1 / 30 | 160 / 46 |
+| casual 普通玩家 | 11.60 | 10.0 | 26 | 7.5 | 144.2s | 1 / 30 | 160 / 38 |
+| smart 认真玩家 | **12.33** | 10.0 | **26** | **7.8** | **157.1s** | 3 / 30 | 160 / 43 |
 
-兵阶外观参数在 `src/render/geometryFactory.ts`（`tierVisualScale` 与调色板），上限读取 `BALANCE.limits`。渲染实例池按槽位上限分配，`setColorAt` 走白色基底材质保证调色板颜色准确；重开/切关时释放非共享几何体与材质、共享门纹理按缓存复用并在销毁时释放。
+读数结论（直接回答“瞎打胜率/生存多少、练了有没有用”）：
+- **关卡模式**：完全挂机六关胜率全为 0%；瞎打乱走胜率在 **6.7%–33.3%**（只有撞到合适门列与 Boss 组合的少数种子能过关，终局 E 中位均为 0）；认真玩家 `smart` 胜率 **73.3%–100%**，每一关都比瞎打高 **46.6–93.3 个百分点**（30 种子 Wilson 区间在主要关位也不重叠），且胜局均时约 **46.6–69.3 秒**、无超时平局。
+- **无尽模式**：五档平均坚持段数严格单调递增（`2.73 < 4.77 < 7.53 < 11.60 < 12.33`）。`smart` 平均坚持段数是 `random` 的 **2.58 倍**（差 **7.56 段**），最大到达 **26 段**（`idle` 最大 5、`random` 最大 9），且 30 局里仅 3 局打满 300s 限时，不是刷上限虚高。
+- 说明：由于乘法与合并进制 `K=3` 的非线性、随机段模板与 Boss 组合差异，关卡间 `greedy/casual/smart` 存在正常个体差异（例如 L5 落石密集轰炸对站位惩罚更重，`smart` 73.3% 略低于 `casual` 80.0% 属 30 种子样本波动范围内），整体梯度与练习收益非常显著。
+
+### 9.4 CI 固定种子回归测试断言区间（`tests/balance-sim.test.ts`）
+
+为防止后续改参数导致难度退化，CI 用下列固定种子小样本断言锁定结构区间（全部 `timeout: 60000`）：
+1. 第 1 关 seed `1001..1020`（20 局）：`idle = 0`、`random ≤ 0.20`、`smart ≥ 0.90`、`smart - random ≥ 0.65`。
+2. 第 1–6 关各 12 种子（seed `1001..1012`）：每关 `smart ≥ 0.75` 且 `smart - random ≥ 0.30`；六关平均 `idle ≤ 0.05`，平均 `smart - random ≥ 0.35`。
+3. 六主题 Boss 结构：第 1 关 100% `hammer` 且单段 Boss ≤1；第 3 关 `freeze` 占比 >40%；第 4 关 `burn` >40%；第 5 关 `meteor` >40%；第 6 关 20 种子双 Boss 段数 >30。
+4. 无尽 12 种子（`5001..5012`）：`random` 平均段数 ≥ `idle + 1`，`casual` > `random + 2`，`smart > casual`，`smart ≥ 2 * random` 且差 ≥ 4 段，`smart` 打满限时局数 < 6；全部无尽局 `phase !== 'victory'`、`nonFiniteTicks === 0`、模型峰值不破 cap。
+5. 另有 `dangerCostAtX` 火/锤/冲撞危险性对比、红兵预算守恒、互斥、多 Boss 互斥令牌与延迟入列等独立单测。
+
+## 10. 渲染容量与子弹配色说明
+
+- 蓝兵 1 个 `InstancedMesh`（材质白底 `setColorAt` 兵阶调色板），红兵 **4 个按 `rkind` 分桶的 `InstancedMesh`**（`createRedSoldierGeometry(kind)` 四兵种造型可区分；被寒冰减速 `rslow > 0` 的红兵实例色覆盖为冰蓝 `0x7fe8ff`）。
+- 蓝箭 1 个 `InstancedMesh` 逐实例颜色 `projectileColor(kind, tier)`：弓青蓝→暖金、烈焰橙红→金黄、寒冰亮青→冰白、穿透紫→粉紫，并随兵阶与弹种做实例缩放；武器门牌体颜色按 `projectileKind` 匹配。上限全部读取 `BALANCE.limits`，重开/切关 `resetVisuals` 清空实例计数与非共享资源。
