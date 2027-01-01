@@ -1,0 +1,12 @@
+# Changelog
+
+本项目的所有重要变更都记录在此文件中。
+
+格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+
+## [Unreleased]
+
+### Added
+
+- 确立项目治理规范：新增 README、AGENTS、CLAUDE、CONTRIBUTING、LICENSE（MIT）、CREDITS、CHANGELOG 与 PR 模板。
+- 完成首版核心设计、数值模型与分层架构文档（`docs/design.md`、`docs/balance.md`、`docs/architecture.md`）。
