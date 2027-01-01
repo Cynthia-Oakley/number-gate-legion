@@ -1,0 +1,166 @@
+import { SoundSystem } from './audio/sound';
+import { InputController } from './input';
+import { GameRenderer } from './render/GameRenderer';
+import type { SimEvent } from './sim/types';
+import { World } from './sim/world';
+import { Hud } from './ui/hud';
+import { WorldLabels } from './ui/labels';
+import './ui/styles.css';
+
+type GameMode = 'menu' | 'playing' | 'paused' | 'over';
+
+const FIXED_DT = 1 / 60;
+
+export class Game {
+  private readonly container: HTMLElement;
+  private readonly stage: HTMLDivElement;
+  private readonly renderer: GameRenderer;
+  private readonly labels: WorldLabels;
+  private readonly hud: Hud;
+  private readonly sound = new SoundSystem();
+  private readonly input: InputController;
+
+  private world: World;
+  private mode: GameMode = 'menu';
+  private rafId = 0;
+  private lastNow = 0;
+  private accumulator = 0;
+  private fps = 60;
+  private runDuration = 0;
+
+  constructor(container: HTMLElement, seed = 12345) {
+    this.container = container;
+    this.stage = document.createElement('div');
+    this.stage.className = 'ng-stage';
+    container.appendChild(this.stage);
+
+    this.renderer = new GameRenderer(this.stage);
+    this.labels = new WorldLabels(this.stage);
+    this.world = new World(undefined, seed);
+    this.input = new InputController(this.stage);
+
+    this.hud = new Hud(this.stage, {
+      onStart: () => {
+        this.sound.unlock();
+        if (this.mode === 'menu') {
+          this.mode = 'playing';
+        }
+      },
+      onRestart: () => {
+        this.sound.unlock();
+        this.restart();
+      },
+      onResume: () => this.resume(),
+      onPause: () => this.pause(),
+      onToggleMute: () => {
+        this.sound.unlock();
+        this.sound.muted = !this.sound.muted;
+        this.hud.setMutedLabel(this.sound.muted);
+      },
+    });
+
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('pointerdown', this.onFirstPointer, { once: true });
+  }
+
+  private onFirstPointer = (): void => {
+    this.sound.unlock();
+  };
+
+  private onKeyDown = (e: KeyboardEvent): void => {
+    if (e.code === 'KeyR') {
+      this.sound.unlock();
+      this.restart();
+    } else if (e.code === 'Escape' || e.code === 'KeyP') {
+      if (this.mode === 'playing') this.pause();
+      else if (this.mode === 'paused') this.resume();
+    }
+  };
+
+  start(): void {
+    this.lastNow = performance.now();
+    this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  getWorld(): World {
+    return this.world;
+  }
+
+  getMode(): GameMode {
+    return this.mode;
+  }
+
+  startBattle(): void {
+    this.sound.unlock();
+    this.mode = 'playing';
+  }
+
+  pause(): void {
+    if (this.mode === 'playing') this.mode = 'paused';
+  }
+
+  resume(): void {
+    if (this.mode === 'paused') {
+      this.mode = 'playing';
+      this.lastNow = performance.now();
+      this.input.clear();
+    }
+  }
+
+  restart(): void {
+    const nextSeed = this.world.seed;
+    this.world = new World(undefined, nextSeed);
+    this.renderer.resetVisuals();
+    this.labels.clear();
+    this.input.clear();
+    this.accumulator = 0;
+    this.runDuration = 0;
+    this.mode = 'playing';
+    this.lastNow = performance.now();
+  }
+
+  private loop = (now: number): void => {
+    const rawDt = (now - this.lastNow) / 1000;
+    this.lastNow = now;
+    const frameDt = Math.min(0.1, Math.max(0, rawDt));
+    if (frameDt > 0) this.fps = this.fps * 0.9 + (1 / frameDt) * 0.1;
+
+    if (this.mode === 'playing') {
+      this.accumulator = Math.min(this.accumulator + frameDt, 0.1);
+      const frameEvents: SimEvent[] = [];
+      const speed = this.world.config.controls.moveSpeed;
+      while (this.accumulator >= FIXED_DT && this.world.phase === 'playing') {
+        const cmd = this.input.consume(FIXED_DT, speed);
+        this.world.tick(FIXED_DT, cmd);
+        frameEvents.push(...this.world.drainEvents());
+        this.accumulator -= FIXED_DT;
+      }
+      this.runDuration = this.world.time;
+      this.sound.playEvents(frameEvents, this.world.time);
+      if (this.world.phase !== 'playing') {
+        this.mode = 'over';
+        this.input.clear();
+      }
+      this.renderer.render(this.world, frameDt, frameEvents);
+    } else {
+      this.renderer.render(this.world, 0, []);
+    }
+
+    this.labels.update(this.world, (x, y, z) => this.renderer.projectToScreen(x, y, z));
+    this.hud.update(this.world, this.mode, this.fps, this.runDuration);
+    this.rafId = requestAnimationFrame(this.loop);
+  };
+
+  dispose(): void {
+    cancelAnimationFrame(this.rafId);
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('pointerdown', this.onFirstPointer);
+    this.input.dispose();
+    this.hud.dispose();
+    this.labels.dispose();
+    this.sound.dispose();
+    this.renderer.dispose();
+    this.stage.remove();
+    void this.container;
+  }
+}

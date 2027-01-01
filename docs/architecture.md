@@ -41,7 +41,7 @@
 3. `updateGates`（个体接触门牌触发一次并销毁）。
 4. `updateCombat`（红兵追击移动 → 蓝兵索敌射击 → 箭矢扫掠命中/破柱/清理死亡 Boss → 近战原子配对）。
 5. 若蓝兵仍存活：`updateBosses`（approach / windup / recover，slam 内部即时结算）。
-6. 若蓝兵仍存活：`updateWaves`（最终波 Boss 全灭且蓝兵存活立即胜利；非最终波要求无 Boss 且全场红兵 ≤ 清场阈值才进间歇并清理残兵；`maxWaves <= 0` 为不启用波次推进的沙盒测试模式）。
+6. 若蓝兵仍存活：`updateWaves`（最终波 Boss 全灭且蓝兵存活立即胜利；非最终波要求无 Boss 且波次增援红兵（`rguard=0`）≤ 清场阈值才进间歇并清理残余增援兵（地图驻守兵 `rguard=1` 不卡波次）；`maxWaves <= 0` 为不启用波次推进的沙盒测试模式）。
 7. 若 `blueCount <= 0` 且 `phase === 'playing'`：置 `defeat` 并发一次 `gameOver(false)`（即“同归于尽算输、活着赢下 Boss 算赢”）。
 
 事件生命周期：`tick` 开头**不清空** `events`；调用方在每个 tick 后调用 `drainEvents()` 取走并清空队列（主循环跨多个 substep 汇总成 `frameEvents` 交给渲染与音频），避免补帧时吞掉中间 tick 的事件。
