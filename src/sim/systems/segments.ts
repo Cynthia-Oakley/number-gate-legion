@@ -1,24 +1,10 @@
-import type { BossSpawnDef, SegmentDef } from '../types';
+import type { SegmentDef } from '../types';
+import { RED_KIND } from '../types';
 import type { World } from '../world';
 import { spawnRedGroupBudget } from './squad';
 
 export function spawnSegmentBosses(world: World, seg: SegmentDef): void {
-  const list: BossSpawnDef[] =
-    seg.bosses ??
-    (seg.boss
-      ? [
-          {
-            kind: 'hammer',
-            x: seg.boss.x,
-            z: seg.boss.z,
-            hp: seg.boss.hp,
-            escort: seg.boss.escort,
-            reinforceBudget: seg.boss.reinforceBudget ?? 0,
-          },
-        ]
-      : []);
-
-  for (const b of list) {
+  for (const b of seg.bosses) {
     world.spawnBoss(
       b.x,
       b.z,
@@ -39,46 +25,53 @@ export function spawnSegmentBosses(world: World, seg: SegmentDef): void {
         0.7,
         world.config.red.activationRange,
         true,
+        RED_KIND.melee,
       );
     }
   }
 }
 
+function enterIntermission(world: World): void {
+  world.clearCombatField();
+  world.segmentPhase = 'intermission';
+  world.segmentTimer = world.config.segment.intermissionSeconds;
+  world.anchorHoldZ = null;
+}
+
 export function updateSegments(dt: number, world: World): void {
   if (world.phase !== 'playing') return;
-  const seg = world.level.segments[world.currentSegment - 1];
 
   if (world.anchorHoldZ !== null || world.segmentPhase !== 'intermission') {
     compactBehind(world);
   }
 
-  if (!seg) {
-    return;
-  }
+  const seg = world.ensureSegmentPlan(world.currentSegment);
+  if (!seg) return;
 
   if (world.segmentPhase === 'approach') {
     world.anchorHoldZ = null;
-    const hasBosses = seg.bosses ? seg.bosses.length > 0 : Boolean(seg.boss);
-    if (hasBosses && world.anchorZ >= seg.bossTriggerZ) {
+    if (seg.bosses.length > 0 && world.anchorZ >= seg.bossTriggerZ) {
       spawnSegmentBosses(world, seg);
       world.segmentPhase = 'boss';
       world.anchorHoldZ = seg.playerHoldZ;
       world.anchorZ = Math.min(world.anchorZ, seg.playerHoldZ);
+    } else if (seg.bosses.length === 0 && world.anchorZ >= seg.endZ) {
+      enterIntermission(world);
     }
   } else if (world.segmentPhase === 'boss') {
     world.anchorHoldZ = seg.playerHoldZ;
     world.anchorZ = Math.min(world.anchorZ, seg.playerHoldZ);
     if (world.bosses.length === 0) {
-      world.clearReds();
-      if (world.currentSegment >= world.level.segments.length) {
-        if (world.blueCount > 0) {
-          world.phase = 'victory';
-          world.events.push({ type: 'gameOver', victory: true });
-        }
-      } else {
-        world.segmentPhase = 'intermission';
-        world.segmentTimer = world.config.segment.intermissionSeconds;
-        world.anchorHoldZ = null;
+      world.clearCombatField();
+      if (
+        world.runMode === 'levels' &&
+        world.currentSegment >= world.level.segments.length &&
+        world.blueCount > 0
+      ) {
+        world.phase = 'victory';
+        world.events.push({ type: 'gameOver', victory: true });
+      } else if (world.blueCount > 0) {
+        enterIntermission(world);
       }
     }
   } else if (world.segmentPhase === 'intermission') {
@@ -86,7 +79,7 @@ export function updateSegments(dt: number, world: World): void {
     world.segmentTimer -= dt;
     if (world.segmentTimer <= 0) {
       world.currentSegment += 1;
-      const next = world.level.segments[world.currentSegment - 1];
+      const next = world.ensureSegmentPlan(world.currentSegment);
       if (next) world.loadSegmentContent(next);
       world.segmentPhase = 'approach';
     }

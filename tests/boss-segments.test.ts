@@ -8,8 +8,10 @@ const DT = 1 / 60;
 function makeSegment(index: number, zStart: number, hp = 500, escort = 0): SegmentDef {
   const bossTriggerZ = zStart + 30;
   return {
+    kind: 'boss',
     index,
     zStart,
+    endZ: bossTriggerZ,
     bossTriggerZ,
     playerHoldZ: bossTriggerZ,
     gates: [
@@ -35,7 +37,7 @@ function makeSegment(index: number, zStart: number, hp = 500, escort = 0): Segme
         activationRange: 20,
       },
     ],
-    boss: { x: 0, z: bossTriggerZ + 14, hp, escort },
+    bosses: [{ kind: 'hammer', x: 0, z: bossTriggerZ + 14, hp, escort, reinforceBudget: 0 }],
     slamDamage: 12,
   };
 }

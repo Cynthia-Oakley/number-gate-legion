@@ -69,7 +69,9 @@ describe('自相似难度公式与关卡计划不变量', () => {
           expect(p.z).toBeLessThan(seg.bossTriggerZ - LEVEL_CURVE.engageClearMargin);
         }
         const budgetSum = seg.mobs.reduce((s, m) => s + (m.budget ?? 0), 0);
-        expect(budgetSum + seg.boss.escort).toBe(redBudgetFor(lvl, seg.index, LEVEL_CURVE));
+        expect(budgetSum + seg.bosses.reduce((sum, b) => sum + b.escort, 0)).toBe(
+          redBudgetFor(lvl, seg.index, LEVEL_CURVE),
+        );
       }
     }
   });

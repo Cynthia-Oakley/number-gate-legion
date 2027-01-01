@@ -4,6 +4,7 @@ export type { LevelConfig } from '../sim/types';
 export interface LevelCurveConfig {
   segmentsPerLevel: number;
   segmentLength: number;
+  endlessSegmentLength: number;
   bossEngageOffset: number;
   engageClearMargin: number;
   levelGrowth: number;
@@ -37,8 +38,9 @@ export interface LevelCurveConfig {
 
 export const LEVEL_CURVE: LevelCurveConfig = {
   segmentsPerLevel: 4,
-  segmentLength: 96,
-  bossEngageOffset: 18,
+  segmentLength: 110,
+  endlessSegmentLength: 110,
+  bossEngageOffset: 22,
   engageClearMargin: 8,
   levelGrowth: 1.6,
   segmentGrowth: 1.65,

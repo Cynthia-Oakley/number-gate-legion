@@ -1,6 +1,12 @@
 import { BALANCE, type BalanceConfig } from '../config/balance';
 import { LEVEL_CURVE, type LevelConfig, type LevelCurveConfig } from '../config/levels';
-import { generateLevelConfig, initialBluePower, initialWeaponLevel, levelSeed } from './levelGen';
+import {
+  generateEndlessSegment,
+  generateLevelConfig,
+  initialBluePower,
+  initialWeaponLevel,
+  levelSeed,
+} from './levelGen';
 import { createRng } from './rng';
 import { updateBosses } from './systems/boss';
 import { updateCombat, weaponStreamCount } from './systems/combat';
@@ -30,6 +36,7 @@ import {
   RED_KIND,
   type RedKindCode,
   type RunMode,
+  type SegmentDef,
   type SimEvent,
 } from './types';
 
@@ -281,9 +288,24 @@ export class World {
         m.spacing,
         m.activationRange,
         false,
+        m.rkind ?? RED_KIND.melee,
       );
     }
     this.events.push({ type: 'segmentStart', segment: seg.index });
+  }
+
+  ensureSegmentPlan(index: number): SegmentDef | undefined {
+    if (!Number.isFinite(index) || index < 1) return undefined;
+    const idx = Math.floor(index);
+    if (this.runMode === 'endless') {
+      while (this.level.segments.length < idx) {
+        const nextIndex = this.level.segments.length + 1;
+        this.level.segments.push(
+          generateEndlessSegment(nextIndex, this.levelSeedValue, this.curve, this.config),
+        );
+      }
+    }
+    return this.level.segments[idx - 1];
   }
 
   clearReds(): void {

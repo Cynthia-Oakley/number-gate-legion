@@ -1,3 +1,4 @@
+import { BALANCE, type BalanceConfig } from '../config/balance';
 import type { LevelCurveConfig } from '../config/levels';
 import { createRng } from './rng';
 import type { GateDef, LevelConfig, MobGroupDef, PillarDef, SegmentDef } from './types';
@@ -228,20 +229,25 @@ export function generateLevelConfig(
     }
 
     segments.push({
+      kind: 'boss',
       index: s,
       zStart,
+      endZ: bossTriggerZ,
       bossTriggerZ,
       playerHoldZ,
       gates,
       pillars,
       mobs,
-      boss: {
-        x: 0,
-        z: bossTriggerZ + curve.bossStandoffSpawnDist,
-        hp: bossHpFor(lvl, s, curve),
-        escort: escortBudget,
-        reinforceBudget: reinforceBudgetFor(lvl, s, curve),
-      },
+      bosses: [
+        {
+          kind: 'hammer',
+          x: 0,
+          z: bossTriggerZ + curve.bossStandoffSpawnDist,
+          hp: bossHpFor(lvl, s, curve),
+          escort: escortBudget,
+          reinforceBudget: reinforceBudgetFor(lvl, s, curve),
+        },
+      ],
       slamDamage: slamDamageFor(lvl, s, curve),
     });
   }
@@ -252,5 +258,47 @@ export function generateLevelConfig(
     anchorStart: { x: 0, z: 2 },
     bounds: { minX: -9, maxX: 9 },
     segments,
+  };
+}
+
+export function generateEndlessSegment(
+  index: number,
+  baseSeed: number,
+  curve: LevelCurveConfig,
+  _config: BalanceConfig = BALANCE,
+): SegmentDef {
+  const idx = Math.max(1, Math.floor(index));
+  const L = curve.endlessSegmentLength;
+  const zStart = (idx - 1) * L;
+  const bossTriggerZ = zStart + L - curve.bossEngageOffset;
+  const rng = createRng((baseSeed ^ Math.imul(idx, 0x9e3779b1)) >>> 0);
+  const leftX = curve.columnsX[0] ?? 5.8;
+  const rightX = curve.columnsX[curve.columnsX.length - 1] ?? -5.8;
+  const addBase = curve.gateAddPool[Math.floor(rng() * curve.gateAddPool.length)] ?? 5;
+  const addValue = Math.max(1, Math.round(addBase * curve.levelGrowth ** Math.floor(idx / 2)));
+  return {
+    kind: 'boss',
+    index: idx,
+    zStart,
+    endZ: bossTriggerZ,
+    bossTriggerZ,
+    playerHoldZ: bossTriggerZ,
+    gates: [
+      { id: 1, x: leftX, z: zStart + 12, kind: 'unit', op: 'add', value: addValue, color: 'blue' },
+      { id: 2, x: rightX, z: zStart + 16, kind: 'unit', op: 'mul', value: 2, color: 'yellow' },
+    ],
+    pillars: [],
+    mobs: [],
+    bosses: [
+      {
+        kind: 'hammer',
+        x: 0,
+        z: bossTriggerZ + curve.bossStandoffSpawnDist,
+        hp: Math.max(1, Math.round(curve.bossHpBase * 1.18 ** (idx - 1))),
+        escort: 0,
+        reinforceBudget: Math.max(1, Math.round(curve.reinforceBudgetBase * 1.12 ** (idx - 1))),
+      },
+    ],
+    slamDamage: Math.max(1, Math.round(curve.slamDamageBase * 1.1 ** (idx - 1))),
   };
 }
