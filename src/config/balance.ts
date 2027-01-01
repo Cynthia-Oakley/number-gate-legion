@@ -4,7 +4,6 @@ export interface BalanceConfig {
     damage: number;
     fireInterval: number;
     range: number;
-    coneHalfAngleDeg: number;
     hitRadius: number;
   };
   arrow: {
@@ -77,7 +76,7 @@ export interface BalanceConfig {
 }
 
 export const BALANCE: BalanceConfig = {
-  archer: { hp: 4, damage: 1, fireInterval: 0.5, range: 38, coneHalfAngleDeg: 14, hitRadius: 0.3 },
+  archer: { hp: 4, damage: 1, fireInterval: 0.5, range: 38, hitRadius: 0.3 },
   arrow: { speed: 45, maxActive: 3000 },
   tier: { mergeK: 3, maxSafeTier: 30 },
   weapon: { damageMul: 1.25, streamsEveryLevels: 3, maxStreams: 5, streamSpacing: 0.75 },

@@ -1,3 +1,4 @@
+import type { BalanceConfig } from '../../config/balance';
 import { pushCircleOutOfAabb, segmentAabbT, segmentCircleT } from '../geometry';
 import { hash01 } from '../rng';
 import type { BossState, PillarState } from '../types';
@@ -17,135 +18,40 @@ const deadArrowScratch = new Uint8Array(5000);
 
 type CandidateKind = 1 | 2 | 3;
 
-interface Candidate {
-  kind: CandidateKind;
-  index: number;
-  distSq: number;
-  tx: number;
-  tz: number;
-}
-
 function pillarAabb(p: PillarState): [number, number, number, number] {
   return [p.x - p.width / 2, p.x + p.width / 2, p.z - p.depth / 2, p.z + p.depth / 2];
 }
 
-function isTargetVisible(
-  world: World,
-  sx: number,
-  sz: number,
-  tx: number,
-  tz: number,
-  targetIsPillarIdx: number,
-  targetKind: CandidateKind,
-  targetRadius: number,
-): boolean {
-  const tTarget =
-    targetKind === 3
-      ? segmentAabbT(sx, sz, tx, tz, ...pillarAabb(world.pillars[targetIsPillarIdx]))
-      : segmentCircleT(sx, sz, tx, tz, tx, tz, targetRadius);
-  const tSelf = tTarget ?? 0;
-  for (let i = 0; i < world.pillars.length; i++) {
-    const p = world.pillars[i];
-    if (!p.alive) continue;
-    if (targetKind === 3 && i === targetIsPillarIdx) continue;
-    const tP = segmentAabbT(sx, sz, tx, tz, ...pillarAabb(p));
-    if (tP !== null && tP < tSelf - 1e-4) return false;
-  }
-  return true;
-}
-
-function acquireTarget(world: World, i: number): Candidate | null {
-  const sx = world.bx[i];
-  const sz = world.bz[i];
-  const rangeSq = world.config.archer.range * world.config.archer.range;
-  const coneRad = (world.config.archer.coneHalfAngleDeg * Math.PI) / 180;
-
-  let best: Candidate | null = null;
-  const consider = (
-    kind: CandidateKind,
-    index: number,
-    centerX: number,
-    centerZ: number,
-    aimX: number,
-    aimZ: number,
-    targetSpan: number,
-    pillarIdx: number,
-  ) => {
-    const dx = centerX - sx;
-    const dz = centerZ - sz;
-    const distSq = dx * dx + dz * dz;
-    if (distSq > rangeSq || dz <= 0) return;
-    const dist = Math.sqrt(distSq);
-    const slack = Math.asin(Math.min(1, targetSpan / Math.max(dist, targetSpan + 1e-4)));
-    if (Math.atan2(Math.abs(dx), dz) > coneRad + slack) return;
-    if (!isTargetVisible(world, sx, sz, aimX, aimZ, pillarIdx, kind, targetSpan)) return;
-    const aimDx = aimX - sx;
-    const aimDz = aimZ - sz;
-    const aimDistSq = aimDx * aimDx + aimDz * aimDz;
-    if (
-      !best ||
-      aimDistSq < best.distSq - 1e-6 ||
-      (Math.abs(aimDistSq - best.distSq) <= 1e-6 && kind < best.kind)
-    ) {
-      best = { kind, index, distSq: aimDistSq, tx: aimX, tz: aimZ };
-    }
-  };
-
-  for (let j = 0; j < world.redCount; j++) {
-    if (world.rhp[j] <= 0) continue;
-    consider(
-      1,
-      j,
-      world.rx[j],
-      world.rz[j],
-      world.rx[j],
-      world.rz[j],
-      world.config.red.hitRadius,
-      -1,
-    );
-  }
-  for (let b = 0; b < world.bosses.length; b++) {
-    const boss = world.bosses[b];
-    if (boss.hp <= 0) continue;
-    consider(2, b, boss.x, boss.z, boss.x, boss.z, world.config.boss.bodyRadius, -1);
-  }
-  for (let p = 0; p < world.pillars.length; p++) {
-    const pillar = world.pillars[p];
-    if (!pillar.alive) continue;
-    const halfW = pillar.width / 2;
-    const aimX = Math.min(Math.max(sx, pillar.x - halfW + 0.25), pillar.x + halfW - 0.25);
-    const aimZ = pillar.z - pillar.depth / 2;
-    consider(3, p, pillar.x, pillar.z, aimX, aimZ, halfW * 0.9, p);
-  }
-  return best;
+export function weaponStreamCount(level: number, cfg: BalanceConfig): number {
+  const safeLevel = Number.isFinite(level) ? Math.max(0, level) : 0;
+  const per = Math.max(1, Math.floor(cfg.weapon.streamsEveryLevels));
+  return Math.min(cfg.weapon.maxStreams, 1 + Math.floor(safeLevel / per));
 }
 
 export function updateBlueShooting(dt: number, world: World): void {
   let shots = 0;
-  const interval = world.config.archer.fireInterval;
+  const cfg = world.config;
+  const interval = cfg.archer.fireInterval;
+  const streams = weaponStreamCount(world.weaponLevel, cfg);
+  const weaponMul = cfg.weapon.damageMul ** world.weaponLevel;
+  const spacing = cfg.weapon.streamSpacing;
   for (let i = 0; i < world.blueCount; i++) {
     world.bcool[i] -= dt;
     if (world.bcool[i] > 0) continue;
-    const target = acquireTarget(world, i);
-    if (!target || world.arrowCount >= world.config.arrow.maxActive) {
-      world.bcool[i] = 0;
-      continue;
-    }
-    const tx = target.tx;
-    const tz = target.tz;
-
-    const vx = tx - world.bx[i];
-    const vz = tz - world.bz[i];
-    const vLen = Math.hypot(vx, vz) || 1;
-    const k = world.arrowCount++;
-    world.ax[k] = world.bx[i];
-    world.az[k] = world.bz[i];
-    world.vx[k] = (vx / vLen) * world.config.arrow.speed;
-    world.vz[k] = (vz / vLen) * world.config.arrow.speed;
-    world.age[k] = 0;
     world.bcool[i] = interval;
-    world.admg[k] = world.config.archer.damage;
-    shots++;
+    const tierFactor = cfg.tier.mergeK ** (Math.max(1, world.btier[i] || 1) - 1);
+    const dmg = cfg.archer.damage * tierFactor * weaponMul;
+    for (let s = 0; s < streams; s++) {
+      if (world.arrowCount >= cfg.arrow.maxActive || world.arrowCount >= world.ax.length) break;
+      const k = world.arrowCount++;
+      world.ax[k] = world.bx[i] + (s - (streams - 1) / 2) * spacing;
+      world.az[k] = world.bz[i];
+      world.vx[k] = 0;
+      world.vz[k] = cfg.arrow.speed;
+      world.age[k] = 0;
+      world.admg[k] = dmg;
+      shots++;
+    }
   }
   if (shots > 0) world.events.push({ type: 'shoot', count: shots });
 }
@@ -163,15 +69,18 @@ export function cleanupDeadBosses(world: World): void {
 export function updateArrows(dt: number, world: World): void {
   deadArrowScratch.fill(0, 0, world.arrowCount);
   deadRedScratch.fill(0, 0, world.redCount);
-  void 0;
   const maxLife = world.config.archer.range / world.config.arrow.speed;
+  const rHit = world.config.red.hitRadius;
 
   for (let a = 0; a < world.arrowCount; a++) {
-    const dmg = world.admg[a] > 0 ? world.admg[a] : world.config.archer.damage;
     const x0 = world.ax[a];
     const z0 = world.az[a];
     const x1 = x0 + world.vx[a] * dt;
     const z1 = z0 + world.vz[a] * dt;
+    const segMinX = Math.min(x0, x1) - rHit - 0.01;
+    const segMaxX = Math.max(x0, x1) + rHit + 0.01;
+    const segMinZ = Math.min(z0, z1) - rHit - 0.01;
+    const segMaxZ = Math.max(z0, z1) + rHit + 0.01;
 
     let bestT = Infinity;
     let hitKind: CandidateKind | 0 = 0;
@@ -179,15 +88,9 @@ export function updateArrows(dt: number, world: World): void {
 
     for (let r = 0; r < world.redCount; r++) {
       if (deadRedScratch[r] || world.rhp[r] <= 0) continue;
-      const t = segmentCircleT(
-        x0,
-        z0,
-        x1,
-        z1,
-        world.rx[r],
-        world.rz[r],
-        world.config.red.hitRadius + 0.06,
-      );
+      if (world.rx[r] < segMinX || world.rx[r] > segMaxX) continue;
+      if (world.rz[r] < segMinZ || world.rz[r] > segMaxZ) continue;
+      const t = segmentCircleT(x0, z0, x1, z1, world.rx[r], world.rz[r], rHit);
       if (t !== null && t < bestT) {
         bestT = t;
         hitKind = 1;
@@ -218,6 +121,7 @@ export function updateArrows(dt: number, world: World): void {
     world.ax[a] = hitKind !== 0 ? x0 + (x1 - x0) * bestT : x1;
     world.az[a] = hitKind !== 0 ? z0 + (z1 - z0) * bestT : z1;
     world.age[a] += dt;
+    const dmg = world.admg[a];
 
     if (hitKind === 1) {
       const r = hitIndex;
