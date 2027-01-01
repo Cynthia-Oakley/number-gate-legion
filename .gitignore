@@ -18,3 +18,5 @@ yarn-error.log*
 *.mp4
 reference/
 ref-video/
+
+.superpowers/
