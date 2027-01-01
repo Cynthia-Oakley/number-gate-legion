@@ -27,6 +27,7 @@ export class Game {
   private accumulator = 0;
   private fps = 60;
   private runDuration = 0;
+  private currentLevel = 1;
 
   constructor(container: HTMLElement, seed = 12345) {
     this.container = container;
@@ -108,10 +109,14 @@ export class Game {
   }
 
   restart(): void {
+    this.startLevel(this.currentLevel, this.world.seed);
+  }
+
+  startLevel(level: number, seed?: number): void {
     const active = document.activeElement as HTMLElement | null;
     if (active && this.stage.contains(active)) active.blur();
-    const nextSeed = this.world.seed;
-    this.world = new World(undefined, nextSeed);
+    this.currentLevel = Math.max(1, Math.floor(level));
+    this.world = new World(undefined, seed ?? this.world.seed);
     this.renderer.resetVisuals();
     this.labels.clear();
     this.input.clear();

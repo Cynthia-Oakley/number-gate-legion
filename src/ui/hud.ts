@@ -129,11 +129,11 @@ export class Hud {
       <h1 class="ng-title">数字门军团</h1>
       <p class="ng-subtitle">NUMBER GATE LEGION · 开源独立实现</p>
       <div class="ng-tips">
-        <div><span class="ng-tip-chip" style="background:#1685f5">蓝门扩军</span>吃 <b>+1 / +5</b> 门加人，人越多箭雨越密</div>
-        <div><span class="ng-tip-chip" style="background:#8a8478">数字石柱</span>射碎 <b>3</b> 血小门走左路，或硬磨 <b>799</b> 抢 <b>+99</b></div>
-        <div><span class="ng-tip-chip" style="background:#d92d20">躲开红圈</span>大锤 Boss 蓄力 ${BALANCE.boss.windup} 秒，跑出红圈再回头输出</div>
+        <div><span class="ng-tip-chip" style="background:#1685f5">横向选门</span>只左右移动自动前进，吃 <b>+N</b> 加人、<b>×m</b> 翻倍</div>
+        <div><span class="ng-tip-chip" style="background:#8a8478">直线箭雨</span>箭只向正前方直射，站在 <b>3 / 799</b> 石柱或 Boss 正后方对齐输出</div>
+        <div><span class="ng-tip-chip" style="background:#d92d20">躲开红圈</span>大锤 Boss 蓄力 ${BALANCE.boss.windup} 秒，纯左右横移跑出红圈</div>
       </div>
-      <div style="font-size:13px;color:#6b707b;margin-bottom:20px">鼠标/单指拖动或 WASD / 方向键移动 · R 重开 · Esc 暂停</div>
+      <div style="font-size:13px;color:#6b707b;margin-bottom:20px">左右拖动或 A/D、←/→ 横移（自动前进） · R 重开 · Esc 暂停</div>
     `;
     const startBtn = document.createElement('button');
     startBtn.className = 'ng-btn-primary';
