@@ -1,84 +1,139 @@
 # 《数字门军团》（number-gate-legion）设计文档
 
-- 状态：现行有效（v0.2.0 已更新，与 v0.1.x 二维索敌版规则完全替换）
+- 状态：现行有效（v0.3.0，替换 v0.2.x 单一重锤/单一兵种/单 Boss 段规则）
 - 作者：项目维护者 + Kimi Code 协作
-- 相关数值公式见 `docs/balance.md`；参数唯一真相源（SSOT）为 `src/config/balance.ts` 与 `src/config/levels.ts`。
+- 相关数值公式与实测仿真报告见 `docs/balance.md`；参数唯一真相源（SSOT）为 `src/config/balance.ts` 与 `src/config/levels.ts`。
 
 ## 1. Intent & Why
 
-复刻微信买量广告里的「数字门跑酷射击」副玩法本体，做成真正公平、练了能赢、完全开源的网页游戏。针对广告原视频抽帧与玩家反馈确定三条核心还原原则：
+复刻微信买量广告里的「数字门跑酷射击」副玩法本体，做成真正公平、练了能赢、完全开源的网页游戏。三条核心还原原则：
 
 1. 玩家小队只左右移动，纵向自动向前推进（等价于门和敌人迎面走来）。
-2. 箭只向正前方直飞，不自动索敌拐弯，站位即瞄准，火力不会被侧边敌人吸走。
-3. 支持多关卡推进与局内循环迭代，配合兵阶自动合成升级与高血带血条敌方单位，解决无限膨胀下画面放不下、数值崩坏的问题。
+2. 箭只向正前方直飞，不自动索敌拐弯，站位即瞄准，火力不会被侧边敌人吸走（否则会打不到数字门/石柱目标）。
+3. 支持兵阶自动守恒合成与高血量敌方单位，解决规模膨胀下画面放不下、数值崩坏的问题。
 
-所有人物均为基础几何体（方块、圆柱、球、圆锥）拼装占位，不做三国题材人设；代码 MIT，零外部商业素材。
+v0.3.0 针对试玩反馈解决「关卡只是数值乘常数所以玩法完全没变、每关 4 段全是清小兵→单 Boss 循环太单调、Boss 与小兵种类少、随机只体现在生命数值上、没有无尽模式、不同兵子弹颜色效果一样」：
+
+- 用**关卡主题 + 四类段模板 + Boss 数量与类型组合 + 兵种比例**承担结构差异，而不是把每个数同乘一个常数。
+- Boss 扩为 5 类、同屏最多 2 只组合；红兵扩为 4 个兵种；武器门扩为 4 种弹种。
+- 随机用于 Boss 数量/类型组合/延迟、段模板顺序与段数、兵种混编比例和门阵内容；种子规则分模式管理（关卡固定可复盘、无尽每局换新种子）。
+
+所有人物与 Boss 均为基础几何体拼装占位，不做三国题材人设；代码 MIT，零外部商业素材。
 
 ## 2. 坐标、移动与输入
 
 - 坐标系：Three.js 右手系，相机在队伍后方朝 `+Z` 看（`+Y` 向上），故**屏幕左 = 世界 `+X`、屏幕右 = 世界 `-X`、正前方 = `+Z`**。
 - 玩家输入只控制横向：左右拖动、`A/D`、`←/→`；`W/S`、`↑/↓`、纵向拖动以及输入里的 `dz` 一律不产生纵向位移。
-- 横向位移按 `controls.moveSpeed` 限速并夹在 `bounds.minX..maxX`（屏幕向右输入对应世界负 X）。
-- `controls.autoAdvance` 开启时 `anchorZ` 按 `autoAdvanceSpeed` 自动增加；Boss 存活期间受当前段固定停线里程 `anchorHoldZ = playerHoldZ` 上限钳制（停线只依赖固定里程常数，不引用 Boss 动态坐标）。
-- 石柱不阻挡玩家锚点前进；蓝兵个体与石柱做碰撞推出（从两侧绕行）。快甩横向位移通过一维 `PointerBuffer`（容量上限常量 `MAX_POINTER_BUFFER_WORLD`）限速消化不丢失；UI 按钮/HUD 卡片不触发拖拽指针捕获。
+- 横向位移按 `controls.moveSpeed` 限速并夹在 `bounds.minX..maxX`（屏幕向右输入对应世界负 X）；锚点位于 `freeze` 冰面上时横移速度乘 `bossKinds.freeze.moveMul`。
+- `controls.autoAdvance` 开启时 `anchorZ` 按 `autoAdvanceSpeed` 自动增加；Boss 段存活期间受当前段固定停线里程 `anchorHoldZ = playerHoldZ` 上限钳制（停线只依赖固定里程常数，不引用 Boss 动态坐标）。
+- 石柱不阻挡玩家锚点前进；蓝兵个体不穿模石柱：当石柱正挡在蓝兵与其阵型槽位的连线上时，蓝兵先**侧向滑出柱体宽度**再追向槽位（修复旧版顶死在柱背、与锚点脱节漏吃门的问题）。UI 按钮/HUD 卡片不触发拖拽指针捕获。
 
-## 3. 数字门系统与互斥
+## 3. 数字门系统、四弹种武器门与互斥
 
-门定义 `GateDef`：`kind` 区分 `'unit'`（单位门）与 `'weapon'`（装备门），可选 `groupId` 指定互斥组。
+门定义 `GateDef`：`kind` 区分 `'unit'`（单位门）与 `'weapon'`（武器门），可选 `groupId` 互斥组，可选 `projectileKind`（`'arrow' | 'fire' | 'ice' | 'pierce'`）。
 
-- **加法门 `+N`**（`kind:'unit', op:'add'`）：一级兵当量 `E` 增加 `N`。超编时自动触发守恒合成，**没有 1500 人数截断**。
-- **乘法门 `×m`**（`kind:'unit', op:'mul'`）：队伍总当量精确乘以 `m`（实现为现有兵按 `m` 份复制后走守恒超编合成），金色牌面。
-- **武器门 `武器+N`**（`kind:'weapon'`）：不增减人数当量，`weaponLevel += N`。牌体为青绿色、拾取判定半宽 `gate.weaponHalfWidth`（大于普通门且渲染宽度同步放大），宽于普通门方便横向路过拾取。
-- **门组互斥**：同一 `groupId` 的门为左右/三选一抉择组；按数组升序检测，每扇门需任一蓝兵槽位中心落入门矩形触发一次并销毁。当某扇带 `groupId` 的门触发时，同组其余仍存活的门**立即同 tick 失效**，最多生效一扇。无 `groupId` 的微门链不设互斥，可连续扫吃。
+- **加法门 `+N`**（`kind:'unit', op:'add'`）：一级兵当量 `E` 增加 `N`（`E` 定义见第 5 节），超编自动守恒合成。
+- **乘法门 `×m`**（`kind:'unit', op:'mul'`）：队伍总当量精确乘以 `m`（金色牌面）。
+- **武器门（弹种门）**（`kind:'weapon'`）：`weaponLevel += value`（不增减人数当量），拾取判定半宽 `gate.weaponHalfWidth`（加宽方便横移拾取）。若定义了 `projectileKind`，同时把当前弹种切换为 `world.weaponKind = projectileKind`；若未定义 `projectileKind` 则只升级不切弹种。
+  - 牌面标签（`gateLabel` 统一 SSOT）：弓 `弓+N`、烈焰 `烈焰+N`、寒冰 `寒冰+N`、穿透 `穿透+N`，缺省弹种显示 `弓+N`。
+  - 牌体与门带颜色按弹种区分（弓绿、烈焰橙红、寒冰蓝、穿透紫），便于一眼挑选弹种。
+- **门组互斥**：同一 `groupId` 的门按数组升序检测，任一蓝兵槽位中心落入触发矩形即触发一次并销毁，同 `groupId` 其余门**立即同 tick 失效**，最多生效一扇。无 `groupId` 的微门链不设互斥，可连续扫吃。
 - **箭与门**：所有门（含武器门）都不挡箭；只有蓝兵触碰才触发门。
 
-## 4. 直线平行箭与武器装备乘区
+## 4. 直线平行箭与四弹种命中效果
 
-- 每个存活蓝兵槽位按 `archer.fireInterval` 冷却持续开火（正前方没有敌人也照常发射）。
-- 每次发射 `streamCount(w)` 支平行直箭，速度严格 `(0, arrowSpeed)`；多支箭以射手 `bx` 为中心按 `weapon.streamSpacing` 对称排开。`streamCount(w)` 每 `weapon.streamsEveryLevels` 级多 1 支，封顶 `weapon.maxStreams`。
-- 单支箭伤害快照 `admg` 在发射瞬间计算：基础伤害 × `mergeK^(tier-1)`（兵阶系数）× `weaponDamageMul^weaponLevel`（装备乘区）。
-- 箭沿直线飞行，用连续线段扫掠检测红兵圆、Boss 圆与石柱 AABB，**只命中路径上的第一个目标**即消失（命中扣真实 HP 并计入近 3 秒实测 DPS），超出射程自动回收。
+- 每个存活蓝兵槽位按 `archer.fireInterval` 冷却开火（冷却递减率：该兵在冰面内为 `freeze.shootRateMul`，冰面外为 1；正前方没有敌人也照常发射）。
+- 每次发射 `weaponStreamCount(w)` 支平行直箭，速度严格 `(0, +arrowSpeed)`（`vx = 0`），按 `weapon.streamSpacing` 对称排开。
+- 发射瞬间把伤害与弹种写进箭的平行数组快照：`admg = archer.damage * K^(atier-1) * weapon.damageMul^weaponLevel * weaponKinds[kind].damageMul`，并写入 `akind`（弹种码）、`atier`（兵阶）、`apierce`（穿透剩余额外次数）。**在飞箭锁定发射时的弹种与兵阶**，中途换弹种门只影响之后射出的箭。
+- 连续线段扫掠检测红兵圆、Boss 圆与石柱 AABB，命中本 tick 路径上最早的一个目标。弹种效果：
+  - **弓 `arrow`**：标准直射，命中即消失（无穿透次数时）。
+  - **烈焰 `fire`**：对主目标造成全额 `admg`，并对以主目标位置为中心 `splashRadius` 半径内的**其它**存活红兵造成 `admg * splashRatio` 溅射伤害（**排除主目标不双倍扣血、溅射不连锁再溅射**）。
+  - **寒冰 `ice`**：对主目标扣血后写入 `rslow = iceCfg.slowDuration` 秒减速时间；带 `rslow` 的红兵移动速度乘 `iceCfg.slowMul`、近战/投矛冷却速率乘 `slowMeleeMul`，`rslow` 每秒衰减归零，被减速的红兵模型染冰蓝色。
+  - **穿透 `pierce`**：发射时 `apierce = pierceMaxTargets - 1`；每次命中任意目标（含石柱和 Boss）扣血后，若 `apierce > 0` 则减 1 次并沿飞行方向推出目标背面（石柱按 `depth`、Boss 按直径、红兵按命中直径外推），本 tick 不再对该目标二次求交；名额耗尽才回收。箭矢在渲染上按 `projectileColor(kind, tier)` 逐实例着色并随兵阶/弹种改变粗细，不同弹种颜色与效果一眼可辨。
 
-## 5. 兵阶合成与高阶敌方单位
+## 5. 兵阶守恒合成、四种红兵与红矛投射物
 
-- 全局合并比 `K = tier.mergeK`（默认 3）。兵阶 `t ≥ 1` 的兵：
-  - 生命上限 `maxHp(t) = hp1 * K^(t-1)`（蓝 `hp1 = archer.hp`，红 `baseHp = red.baseHp`）；
-  - 单支箭/近战 tier 伤害系数 `K^(t-1)`。
-  - 一级兵当量 `E = Σ K^(btier_i - 1)`（HUD 大数字显示的“总兵力”就是 `E`）。
-- **严格守恒**：`K` 个 tier `t` 兵与 `1` 个 tier `t+1` 兵的总伤害和总生命严格相等。只有槽位记录条数超过 `blueSlotCap` / `redSlotCap` 时才执行同 tier 的 `K 合 1` 超编收敛，并继承参与者的平均血量比例（残血合并不会凭空回满血）。
-- **两种红兵生成入口分离**：`spawnRedGroupExact` 精确生成 `count` 只 Lv1 红兵（测试与定点构造用）；`spawnRedGroupBudget` 按一级红兵 HP 当量预算 `budget` 用 base-`K` 进制拆成各 tier 个数生成，超全局槽位再合并。蓝兵大批量加当量时，未超容量直接补 Lv1 模型保证“扩军肉眼可见”；一旦超容量先用 base-`K` 进制把新增当量拆成 `O(log n)` 个批次，复杂度不随逻辑人数线性爆炸。
-- 视觉与血条：兵阶越高模型缩放越大（`tierVisualScale` 封顶）、颜色按兵阶调色板变化（蓝方 Lv1 鲜蓝→紫→青/金，红方 Lv1 浅红→深红）；`tier ≥ 2` 的红兵头顶用固定池 DOM 标签（最多 36 个，就近优先）显示真实剩余 HP 整数；Boss 显示大号 HP 数字与血条。
+- 全局合并比 `K = tier.mergeK`。蓝兵一级兵当量 `E = Σ K^(btier_i - 1)`；蓝兵单兵最大生命 `archer.hp * K^(tier-1)`。
+- **红兵兵种 `rkind`**（`RED_KIND` 枚举码）：近战 `melee(0)`、盾兵 `shield(1)`、冲锋兵 `rusher(2)`、投矛兵 `thrower(3)`，各有配置 `hpMul / speedMul / damageMul / arrowTakenMul`：
+  - 盾兵血量预算倍率 `hpMul = 2`、推进略慢、**受箭伤害乘 `arrowTakenMul` 减伤**，正面顶阵吸收箭雨。
+  - 冲锋兵高移动倍率 `speedMul` 快速突进冲阵，血量 `hpMul = 1`。
+  - 投矛兵在远距离 `throwerStopRange` 停下保持距离（过近按 `throwerRetreatDist` 后撤），每隔 `throwInterval` 向蓝兵投掷**红矛投射物**，**近战时不触发近战互殴攻击**。
+- **兵种守恒合成**：红兵按复合桶键 `${rkind}:${tier}` 分桶合并——**不同兵种之间绝不合并**，合并后 `rkind` 保留，`rslow` 取桶内最大值、`hpRatio` 按参与者数量加权平均；红兵单兵 HP `maxRedHp(tier, cfg, rkind) = red.baseHp * hpMul(rkind) * K^(tier-1)`，红方当量 `redEquivalent = Σ K^(rtier-1) * hpMul(rkind)`。
+  - `spawnRedGroupBudget(..., rkind)` 先按 `floor(budget / hpMul)` 拆 tier 预算，生成器保证预算能被 `hpMul` 整除（见第 8 节对齐规则），因此刷入后的 `redEquivalent` 精确等于投入预算。
+  - 只有模型槽位数超过 `redSlotCap` 时才做同桶 `K 合 1` 及自下而上纯 base-`K` 进位压缩（`floor(W/K)` 进高一阶、`W%K` 留本阶），**不做“不足 K 也合成”的凭空增当量兜底**；蓝兵同理受 `blueSlotCap` 硬上限约束。
+  - 蓝兵 `+N` 在未超 `blueSlotCap` 时逐个补 Lv1 模型（肉眼见扩军），超上限才用 base-`K` 进制拆批与守恒进位；复杂度 `O(log_K n)` 不随逻辑人数线性爆炸。
+- **红矛投射物（`systems/enemyShots.ts`）**：独立 SoA 池（`ex/ez/evx/evz/eage/edmg`，上限 `limits.maxEnemyShots`），每 tick 用连续线段同时检测存活石柱 AABB 与蓝兵圆：先碰石柱则红矛被石柱挡下销毁（**石柱是挡红矛掩体**）；命中蓝兵则扣发射时伤害 `edmg`（投矛时按 `red.enemyShotDamageBase * K^(rtier-1)` 计算）并销毁红矛；飞行超 `enemyShotLife` 自动回收。段结束 `clearCombatField()` 统一清空。
+- 视觉与血条：兵阶越高体型越大、颜色按兵阶调色板变化；`tier ≥ 2` 红兵头顶显示真实剩余 HP 标签；Boss 按类型（`hammer/charger/burn/freeze/meteor`）有不同几何配色 rig 与大号 HP/血条标签。
 
-## 6. 近战与大锤 Boss
+## 6. 五类 Boss、双 Boss 同屏、互斥令牌与狂暴增援
 
-### 近战（按 HP 单体互殴，不做 1:1 同归于尽）
-- 红兵向玩家锚点追踪（驻守兵受激活半径与 `guardLeash` 约束），进入 `meleeRange` 后停止前进避免重叠。
-- 红兵冷却 `attackInterval` 到点时对最近 **1 个**蓝兵扣 `damageBase * K^(rtier-1)` 伤害；蓝兵按各自 `blueDamageInterval` 对 `meleeRange` 内最近 1 个红兵造成反击伤害。HP ≤ 0 才死亡回收。
+`BossState` 新增 `kind` 与 `phaseCount`，FSM 状态为 `approach | windup | active | recover`（带 `initialDelay` 的延迟 Boss 初始置于 `recover` 态以 `timer = initialDelay` 倒计时休眠，但**一触发段 Boss 生成即全部 push 进 `world.bosses`**——延迟期也可被箭射中，且第一只先死时 `world.bosses` 非空不会误判段完成）。同屏最多 **2 只 Boss**。
 
-### Boss FSM 与狂暴、增援
-- 每段只有 1 只当前段 Boss（`world.bosses.length ≤ 1`）。Boss 血条数字即真实 HP。
-- `approach`：横向以 `chaseXSpeed` 朝 `anchorX` 靠拢，纵向向 `min(boss.z, anchorZ + standoffDist)` 逼近（受存活石柱碰撞推出）；当与玩家锚点纵向距离 `|boss.z - anchorZ| ≤ slamTriggerDist` 时进入 `windup`。
-- `windup`：红圈锁点固定为锁点瞬间玩家锚点 `(lockX = anchorX, lockZ = anchorZ)` 不再跟随；持续前摇后结算砸地：圈内蓝兵各扣 `boss.slamDamage` 真实伤害（Lv1 一击致命，高阶兵因血厚可残血扛住）。
-- `recover`：硬直持续 `recover` 秒，期间 Boss **横向以 `chaseXSpeed * 1.25` 向 `anchorX` 靠拢**（方便玩家躲完锤回头输出时直线箭命中），随后回到 `approach`。
-- **狂暴（防无限拉锯）**：`boss.elapsed ≥ enrageSeconds` 后，新一次举锤的前摇时长缩短为 `windup * enrageWindupFactor`。
-- **持续红兵增援（还原广告 Boss 背后的人海）**：Boss 携带 `reinforceBudget`（随关卡/段按公式缩放，正式关卡非零；单测默认 0 关闭）和独立 `reinforceTimer`；每 `reinforceInterval` 秒在玩家与 Boss 之间、Boss 横向位置生成一组横向铺开的红兵（`reinforceCols`/`reinforceSpacing` 参数化、立即追击玩家），经全局守恒合并受 `redSlotCap` 约束。
+- **重锤 `hammer`**：`approach` 横纵向向玩家靠拢，进入 `windup` 时锁定 `(lockX = anchorX, lockZ = anchorZ)` 画红圈；`windup` 倒计时结束对圈内每个蓝兵造成 `boss.slamDamage * hammer.slamDamageMul` 真实伤害（高阶兵凭高 HP 可扛）后进 `recover`。`recover` 硬直期横向以 `chaseXSpeed * 1.25` 向 `anchorX` 追身便于输出。
+- **冲撞 `charger`**：进入 `windup` 时锁定纵向车道中心 `lockX`（夹在路缘安全内）与 `lockZ = anchorZ`，显示纵向红道预警；`windup` 后进入 `active` 持续 `activeDuration` 秒，沿 `[lockZ - 1, lockZ - 1 + span]` 以 `speed` 做三角波往返冲撞，`boss.x = lockX`；按相位计数 `floor(elapsedActive / pulseInterval)` 结算冲撞脉冲伤害（大步长不漏脉冲），对横向处于 `|bx - lockX| ≤ width/2` 且纵向接近 Boss 本体的蓝兵扣血。玩家只需横移出红道即可躲开。
+- **灼烧地板 `burn`**：`windup` 后在玩家锚点附近按 `minDist/maxDist` 与 `lockX/lockZ` 窗口撒布 `patchCount` 个火池（`kind:'burn'`，重复过近点重试避开重叠），火池持续 `duration` 秒，每 `tickInterval` 秒对半径 `radius` 内蓝兵扣 `boss.slamDamage * burn.damageMul` 伤害，持续扣血有 `hazardLostPower` 统计。火池总面积受 `burn.maxCoverage`（按路面宽度与 `windowDepth` 窗口面积比）上限保护，不会铺满封死。
+- **冻结控制 `freeze`**：`windup` 后撒布 `patchCount` 个冰面圆盘（`kind:'freeze'`，受 `freeze.maxCoverage` 上限保护，持续 `duration` 秒）：冰面本身**不直接扣血**，站在冰面上的蓝兵射速乘 `freeze.shootRateMul`、锚点横移乘 `freeze.moveMul`，离开冰面立即恢复。
+- **弹幕落石 `meteor`**：`windup` 后进入 `active` 持续 `activeDuration` 秒，每隔 `interval` 秒发射一波 `perWave` 颗落石（用 `phaseCount` 按 `dueWaves` 计数补发，大步长不漏波）：每颗在 `(anchorX ± spreadX/2, lockZ ± spreadZ/2)` 内生成小预警圆盘（`kind:'meteor'`，`radius` 半径），倒计时 `remaining`（初值 `fallTime`）归零时爆炸造成 `boss.slamDamage * meteor.damageMul` 范围伤害并发 `meteorBurst` 粒子事件后移除。
+- **高压互斥令牌（双 Boss 轮流高压出手）**：任意时刻最多 **1 只** Boss 处于 `windup` 或 `active`。`boss.ts` 在 `approach → windup` 转换前检查本帧是否已有其它 Boss 高压中（含本帧前面已转换的 Boss，局部 `busy` 立即置位）；不满足时保持 `approach` 等待。`windup → active` **不再二次检查**（令牌在进入 `windup` 时已锁定），避免与冲撞/落石状态机死锁。
+- **狂暴计时**：Boss 存活超过 `boss.enrageSeconds` 后新一次 `windup` 时长缩短（`windupDuration` 乘 `enrageWindupFactor`），杜绝无限拉锯平局。
+- **持续红兵增援**：每只 Boss 携带各自 `reinforceBudget`（生成器把该段 `reinforceTotal` 按份额精确分摊到各只 Boss 上）与 `reinforceTimer`，每 `reinforceInterval` 秒刷一组近战红兵（默认兵种 `melee` 预算守恒）追击玩家，受 `redSlotCap` 约束。
+- **真实击杀计数**：Boss 死亡在 `combat.ts` 的 `cleanupDeadBosses` 中逐只从 `world.bosses` 移除、`bossesKilled++` 并发 `bossDie` 事件；`segments.ts` 不重复加数。
 
-## 7. 分段循环、多关卡与胜负
+## 7. 四类段模板与统一段状态机
 
-- 一关由 `curve.segmentsPerLevel`（默认 4）个段组成，每段数据统一为 `SegmentDef`（里程区间、门柱怪计划、Boss 参数、锤击伤害）。
-- 段状态机 `segments.ts`（`world.currentSegment` 与 `world.segmentPhase` 为唯一状态源）：
-  1. `approach`：自动前推，`anchorHoldZ = null`；到达 `seg.bossTriggerZ` 时生成该段 Boss 与护卫，进入 `boss`，停线 `anchorHoldZ = seg.playerHoldZ` 并立即夹住 `anchorZ`。
-  2. `boss`：保持停线，直到 Boss 被击杀。`bossesKilled++` 并清理场上残余红兵；若为最后一段且 `blueCount > 0` → 立即 `victory`（清空残敌，不卡关）；否则进入 `intermission`（计时 `segment.intermissionSeconds`），放行推进。
-  3. `intermission`：计时结束后 `currentSegment += 1`、实例化下一段门/柱/红兵内容并回到 `approach`。
-- 镜头后沿回收：每 tick 从 `world.gates` 和 `world.pillars` 移除 `z < anchorZ - segment.despawnBehind` 的对象，渲染层同步销毁并释放非共享材质/几何资源，长里程下数组与显存均有界。
-- **关卡与重开**：
-  - 菜单自由选关（`level ≥ 1`，不锁死），显示 `localStorage` 记录的最高通关关卡。
-  - 每关用 `levelSeed(level)` 作为默认种子（门阵/怪物布局固定，重玩同一关布局完全一致便于复盘）。
-  - 每关独立标准开局：`initialBluePower(level)`（按 `levelGrowth^(level-1)` 缩放的初始当量，用 base-K 进制分配成初始兵阶槽位）与 `initialWeaponLevel(level)`，不继承上一关残兵或武器。
-  - 失败 `blueCount <= 0`（若同帧已 victory 则不覆盖）。胜利界面提供「下一关」（主按钮）、蓝色六边形「重玩本关」与「返回菜单」；失败界面提供六边形重开与「返回菜单」。
+`SegmentDef` 定稿字段：`{ kind: SegmentKind; index: number; zStart: number; endZ: number; bossTriggerZ: number; playerHoldZ: number; gates: GateDef[]; pillars: PillarDef[]; mobs: MobGroupDef[]; bosses: BossSpawnDef[]; slamDamage: number }`（不再有旧 `boss` 单对象字段）。
 
-## 8. 界面与视听
+四类段模板（`SegmentKind = 'supply' | 'ambush' | 'boss' | 'elite'`）：
 
-- 左上卡片：一级兵当量兵力（K/M/B 格式化）、当前关卡与段进度 `第 L 关 · 段 s/S`、场上模型数/上限与武器等级。
-- 右上数值面板：理论 DPS（含装备乘区）、近 3 秒实测 DPS、Boss 状态与总血，可展开查看吃门当量增益、近战/锤击当量损失、击杀红兵与 FPS。
-- 开始菜单、暂停、灰度失败墨带 + 蓝色六边形重开按钮、金色胜利缎带 + 统计卡片；全程序化 Canvas 水墨纹理、CanvasTexture 门牌（字号随字符数自适应）与 Web Audio 合成音效。
+| 类型 | Boss | 门阵与奖励 | 红兵构成 |
+|---|---|---|---|
+| `supply` 补给丰收 | 无（`bosses: []`） | 抉择门排 +1（4 排紧凑）、乘法概率 `min(0.7, theme.mulChance + 0.15)`、更多弹种武器门、微门链 | 仅 1 组少量近战红兵（`redBudget * curve.supplyMobScale`），或极少 |
+| `ambush` 多兵种伏击 | 无（`bosses: []`） | 较少抉择排（`choiceRowsPerSegment - 1`）+ 微门链 + 石柱 | 多兵种混编多组，总 mob 预算乘 `curve.ambushMobMul` |
+| `boss` 常规首领 | 1 或 2 只（按主题 `singleBossChance` 抽） | 标准抉择排 + 微门链 + 武器门 | 普通 mob 组 + Boss 护卫 `escort` |
+| `elite` 精英双首领 | 固定 2 只，HP 乘 `eliteBossHpMul`、增援乘 `eliteReinforceMul` | 标准抉择排 + 石柱守奖励 | 普通 mob 组 + 双份护卫预算分摊 |
+
+统一段状态机（`src/sim/systems/segments.ts`，`segments.ts` 顶部通过 `world.ensureSegmentPlan(world.currentSegment)` 取段计划）：
+
+1. `approach`：`anchorHoldZ = null`。
+   - `seg.bosses.length > 0` 且 `anchorZ >= seg.bossTriggerZ`：调用 `spawnSegmentBosses` 把 `seg.bosses` **全部入列** `world.bosses` 并生成各自 `escort`（melee 兵种），置 `segmentPhase = 'boss'`、`anchorHoldZ = seg.playerHoldZ` 并夹 `anchorZ`。
+   - `seg.bosses.length === 0`（非 Boss 段）且 `anchorZ >= seg.endZ`：调 `world.clearCombatField()`（**同时清空红兵、红矛 `enemyShotCount` 与全部地面 `hazards`**）→ 进入 `intermission`（`segmentTimer = segment.intermissionSeconds`、`anchorHoldZ = null`）。
+2. `boss`：保持 `anchorHoldZ = seg.playerHoldZ` 停线；当 `world.bosses.length === 0`（所有段 Boss 已入列且全部阵亡）→ `clearCombatField()` 清干净；仅当 `world.runMode === 'levels'` 且 `currentSegment >= world.level.segments.length` 且 `blueCount > 0` 判 `victory` 并发 `gameOver(true)`；否则（**含无尽模式任意段**）进入 `intermission`。
+3. `intermission`：`anchorHoldZ = null` 继续自动前推，**只按 `segmentTimer -= dt` 倒数、不重复检查 `anchorZ` 过线**（防连跳段）；计时 `<= 0` 时 `currentSegment += 1`，通过 `world.ensureSegmentPlan(currentSegment)` 取/生成下一段计划，`world.loadSegmentContent(next)` 实例化下一段门/柱/`rkind` 红兵组，状态置回 `approach`。
+4. 前后衔接安全间距：所有段长统一 `L = curve.segmentLength = curve.endlessSegmentLength`（参数值见 `levels.ts`），`bossTriggerZ = endZ = zStart + L - curve.bossEngageOffset`。不等式 `endZ + autoAdvanceSpeed * intermissionSeconds + 3 < 下一段 zStart + 12` 由测试锁定，保证整备前推后玩家仍在下一段首道门/柱**后方**，绝不漏刷到背后或连跳。镜头后沿按 `segment.despawnBehind` 回收旧门柱防内存/实例堆积。
+
+## 8. 六类关卡主题、兵种预算守恒与双模式规则
+
+### 6 主题与可变段数（`src/config/levels.ts` 的 `LEVEL_THEMES`）
+
+`themeForLevel(level)`：第 1 关固定 `themes[0]`（`intro`），`level ≥ 2` 返回 `themes[1 + ((level - 2) % (themes.length - 1))]`（即第 2–6 关依次对应其余 5 个主题且互不相同，第 7 关起循环但布局种子不同）。
+
+1. `intro`「初阵试炼」：固定 `4` 段（`minSegments=maxSegments=4`），全部段 Boss 强制**单只重锤**（`bosses.length ≤ 1`），近战兵为主少量盾兵，武器池纯 `arrow`。
+2. `shieldCharge`「铁盾冲锋」：盾兵与冲锋兵比例高，`ambush` 权重大，Boss 偏 `hammer/charger`，武器池 `['arrow','pierce']`，段数区间 `4..6`。
+3. `frost`「冰原冻土」：`freeze` Boss 权重最高，冰面控制多，武器池 `['ice','arrow']`，段数 `4..6`。
+4. `ember`「烈焰灼土」：`burn` Boss 权重最高，火池灼烧多，武器池 `['fire','pierce']`，段数 `4..6`。
+5. `meteorVolley`「落石枪林」：`meteor` Boss 权重最高 + 投矛兵比例高，武器池 `['pierce','ice']`，段数 `4..6`。
+6. `duo`「双雄争霸」：`elite` 段权重高、`singleBossChance` 低（双 Boss 多）、5 类 Boss 池均衡、全弹种武器池，段数 `5..7`，关底固定 `elite`；其余非教学关关底固定 `'boss'`。所有关最后一段必有 ≥1 Boss。
+
+生成器关键规则（`src/sim/levelGen.ts` 的 `buildSegmentContent` 被关卡与无尽共用）：
+
+- 布局随机流使用独立 `createRng(hashCombine(seed, salt))`，与 `world.rng` 战斗随机流隔离。
+- 门阵：两列抉择列 `columnsX`（对称 ±值，不在 `x=0` 设免费列），左路 `microChainOffsetX` 微门链与链前低血小柱（第 1 关 `3` 血），另一侧高血柱（第 1 关 `799`）后守非互斥奖励门；所有门 `z` 落在段窗口内，石柱避开 Boss 停线交战区；武器门全部显式写 `projectileKind`（从主题 `weaponKinds` 池抽取）且 `value = curve.weaponGateValue`（恒 `1`）。
+- **兵种预算守恒与 `hpMul` 整除**：非近战兵种（shield/rusher/thrower）先按主题 `redKindWeights` 用 `splitIntegerBudget`（最大余数法）分预算，再各自向下对齐到 `hpMul` 整数倍（`b - (b % hpMul)`），对齐舍去的全部余量加回 `melee`（`hpMul=1`）。因此 `Σ 各组 budget` 精确等于目标 mob 预算、每组 `budget % hpMul === 0`，运行时刷入 `redEquivalent` 精确守恒。每组建一个 `MobGroupDef`（写 `rkind` 与 `budget`），段加载时第 9 参把 `m.rkind` 传给 `spawnRedGroupBudget`。Boss 段的 `escortTotal` 用 `splitBossShares(escortTotal, n)` 整数精确分摊到各只 Boss 的 `escort`，各只 `reinforceBudget` 同理分摊 `reinforceTotal`（双 Boss 每轮合计增援预算守恒）。
+- 第 2 只 Boss 设 `initialDelay = curve.secondBossDelay`，横向位置与第 1 只错开（如 `±3.2`）避免重叠。
+
+### 双模式、种子与无尽规则
+
+- **关卡挑战（`runMode = 'levels'`）**：`levelSeed(level)` 固定种子，同关重开布局、Boss 组合与门位完全一致可复盘；默认用 `levelSeed(level)`，显式传 `seed` 时用传入种子。胜利「下一关」进入 `currentLevel + 1`；`localStorage` 记录最高通关关卡。
+- **无尽模式（`runMode = 'endless'`）**：菜单与「关卡挑战」并列切换；进入无尽时选关器隐藏、显示无尽说明与最佳纪录。每次开始与每次重开（六边形按钮或按 R）都在 UI/Game 层用 `generateRunSeed()` 生成**新的随机 uint32 种子**注入 `World`，`src/sim` 内不调用 `Math.random()`。
+  - 初始兵力取 `curve.endlessInitialBlue`；段计划初始生成前两段，之后由 `World.ensureSegmentPlan(index)` 在数组不足时调用 `generateEndlessSegment(index, levelSeedValue, curve, config)` 连续补齐 push（不重复 push，`zStart` 严格按 `endlessSegmentLength` 等距连续）。
+  - 段类型规则：第 1 段强制 `'ambush'`（开局有仗打但无 Boss 拦截）、第 2 段强制单 Boss `'boss'`（保护期），`index % curve.milestoneSegments === 0`（第 6、12、18… 段）强制 `'supply'` 补给段，其余段按无尽权重 `{ambush, boss, elite}` 抽取（`elite` 在 `index ≥ endlessEliteMinIndex` 才启用）。第 1–2 段 `kind !== 'elite'` 且 `bosses.length ≤ 1`；后续 Boss 段单/双按随段数递减的单 Boss 概率曲线抽取（带下限），`elite` 固定双 Boss。
+  - Boss 类型权重参考主题随段号按 `themeSpanSegments` 漂移轮换，让无尽每隔几段换环境风格。
+  - **无尽永不判 `victory`**，只有蓝兵全灭 `blueCount <= 0` 判 `defeat`。HUD 显示 `无尽 · 第 s 段 · Boss N`。
+  - **最佳纪录**：`localStorage` 键 `ngl:endlessBestSegment` 与 `ngl:endlessBestBossKills`；只在主循环 `mode` 从 `playing` 跳变为 `over` 且 `world.phase === 'defeat' && runMode === 'endless'` 时更新一次（`nextEndlessBest` 各项取 max 后 `saveEndlessBest` 写入），破纪录时结算行尾显示 `[新纪录]`，失败文案显示坚持段数、击杀 Boss 数、用时和「点六边形换一局新随机 · 或按 R」，「下一关」按钮在无尽隐藏。
+
+## 9. 界面与视听
+
+- 菜单：标题下「关卡挑战 / 无尽模式」双按钮（选中态 `.active` 蓝底白字）、选关器（无尽隐藏）、关卡模式主题名预览小字与最高通关提示、无尽模式最佳纪录卡；三条操作提示卡（横向选门、直线箭与弹种、躲危险区）。
+- 左上卡片：一级兵当量兵力（K/M/B 格式化）、关卡模式 `第 L 关 · 段 s/S`（无尽 `无尽 · 第 s 段 · Boss N`）、`整备中` 后缀、模型槽位/上限与当前弹种名 `Lv.w`。
+- 右上数值面板：理论 DPS（含装备与当前弹种乘区）、近 3 秒实测 DPS、Boss 状态与总血（双 Boss 显示 `双 Boss · 总血`），展开详情含吃门增益、近战/锤击损失、火冰落石飞矛损失（`hazardLostPower`）、击杀红兵与 FPS。
+- 粒子与表现：弹种命中 `arrowHit` 按弹种颜色生成粒子、落石爆炸 `meteorBurst` 发爆炸粒子；预警红圈、冲撞红道、火池/冰面/落石预警圆盘各自池化渲染，不每帧新建几何体。
