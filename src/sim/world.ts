@@ -15,14 +15,20 @@ import {
   spawnRedGroupBudget,
   spawnRedGroupExact,
 } from './systems/squad';
-import type {
-  BossState,
-  GateColor,
-  GateOp,
-  GateState,
-  InputCommand,
-  PillarState,
-  SimEvent,
+import {
+  type BossKind,
+  type BossState,
+  type GateColor,
+  type GateOp,
+  type GateState,
+  type HazardState,
+  type InputCommand,
+  type PillarState,
+  type ProjectileKind,
+  RED_KIND,
+  type RedKindCode,
+  type RunMode,
+  type SimEvent,
 } from './types';
 
 export type GamePhase = 'playing' | 'defeat' | 'victory';
@@ -33,6 +39,7 @@ export interface WorldOptions {
   config?: BalanceConfig;
   curve?: LevelCurveConfig;
   levelConfig?: LevelConfig;
+  runMode?: RunMode;
 }
 
 export interface WorldStats {
@@ -47,6 +54,8 @@ export interface WorldStats {
   powerLostMelee: number;
   powerLostSlam: number;
   weaponGained: number;
+  hazardLostPower: number;
+  hazardLostCount: number;
 }
 
 const DAMAGE_RING_SIZE = 512;
@@ -59,6 +68,8 @@ export class World {
   readonly seed: number;
   readonly levelNumber: number;
   readonly levelSeedValue: number;
+  readonly curve: LevelCurveConfig;
+  readonly runMode: RunMode;
 
   time = 0;
   phase: GamePhase = 'playing';
@@ -74,6 +85,8 @@ export class World {
   blueCount = 0;
   redCount = 0;
   arrowCount = 0;
+  enemyShotCount = 0;
+  weaponKind: ProjectileKind = 'arrow';
 
   readonly bx: Float32Array;
   readonly bz: Float32Array;
@@ -88,6 +101,8 @@ export class World {
   readonly rhp: Float32Array;
   readonly rmaxhp: Float32Array;
   readonly rtier: Uint16Array;
+  readonly rkind: Uint8Array;
+  readonly rslow: Float32Array;
   readonly ruid: Int32Array;
   readonly rengaged: Uint8Array;
   readonly rhomeZ: Float32Array;
@@ -101,6 +116,18 @@ export class World {
   readonly vz: Float32Array;
   readonly age: Float32Array;
   readonly admg: Float32Array;
+  readonly akind: Uint8Array;
+  readonly atier: Uint16Array;
+  readonly apierce: Uint8Array;
+
+  readonly ex: Float32Array;
+  readonly ez: Float32Array;
+  readonly evx: Float32Array;
+  readonly evz: Float32Array;
+  readonly eage: Float32Array;
+  readonly edmg: Float32Array;
+  readonly hazards: HazardState[] = [];
+  nextHazardId = 1;
 
   nextRedUid = 1;
   nextBossId = 1;
@@ -131,6 +158,8 @@ export class World {
     let seedValue: number;
     let weaponLevel = 0;
     let canonicalInitialPower: number | null = null;
+    let curve: LevelCurveConfig = LEVEL_CURVE;
+    let runMode: RunMode = 'levels';
 
     if ('segments' in optionsOrLevel) {
       levelCfg = structuredClone(optionsOrLevel);
@@ -140,7 +169,8 @@ export class World {
       weaponLevel = 0;
     } else {
       levelNumber = Math.max(1, Math.floor(optionsOrLevel.level ?? 1));
-      const curve = optionsOrLevel.curve ?? LEVEL_CURVE;
+      curve = optionsOrLevel.curve ?? LEVEL_CURVE;
+      runMode = optionsOrLevel.runMode ?? 'levels';
       seedValue = optionsOrLevel.seed ?? levelSeed(levelNumber);
       seed = seedValue;
       config = optionsOrLevel.config ?? BALANCE;
@@ -154,6 +184,8 @@ export class World {
     this.level = levelCfg;
     this.levelNumber = levelNumber;
     this.levelSeedValue = seedValue;
+    this.curve = curve;
+    this.runMode = runMode;
     this.config = structuredClone(config);
     this.seed = seed;
     this.rng = createRng(seed);
@@ -176,6 +208,8 @@ export class World {
     this.rhp = new Float32Array(maxRed);
     this.rmaxhp = new Float32Array(maxRed);
     this.rtier = new Uint16Array(maxRed);
+    this.rkind = new Uint8Array(maxRed);
+    this.rslow = new Float32Array(maxRed);
     this.ruid = new Int32Array(maxRed);
     this.rengaged = new Uint8Array(maxRed);
     this.rhomeZ = new Float32Array(maxRed);
@@ -188,6 +222,17 @@ export class World {
     this.vz = new Float32Array(maxArrows);
     this.age = new Float32Array(maxArrows);
     this.admg = new Float32Array(maxArrows);
+    this.akind = new Uint8Array(maxArrows);
+    this.atier = new Uint16Array(maxArrows);
+    this.apierce = new Uint8Array(maxArrows);
+
+    const maxEnemyShots = this.config.limits.maxEnemyShots;
+    this.ex = new Float32Array(maxEnemyShots);
+    this.ez = new Float32Array(maxEnemyShots);
+    this.evx = new Float32Array(maxEnemyShots);
+    this.evz = new Float32Array(maxEnemyShots);
+    this.eage = new Float32Array(maxEnemyShots);
+    this.edmg = new Float32Array(maxEnemyShots);
 
     this.stats = {
       gateGain: 0,
@@ -201,6 +246,8 @@ export class World {
       powerLostMelee: 0,
       powerLostSlam: 0,
       weaponGained: 0,
+      hazardLostPower: 0,
+      hazardLostCount: 0,
     };
 
     if (canonicalInitialPower !== null) {
@@ -241,6 +288,12 @@ export class World {
     this.redCount = 0;
   }
 
+  clearCombatField(): void {
+    this.clearReds();
+    this.enemyShotCount = 0;
+    this.hazards.length = 0;
+  }
+
   get blueEquivalent(): number {
     return calcBlueEquivalent(this);
   }
@@ -273,8 +326,9 @@ export class World {
     spacing: number,
     activationRange: number,
     engaged: boolean,
+    rkind: RedKindCode = RED_KIND.melee,
   ): void {
-    spawnRedGroupExact(this, cx, cz, count, cols, spacing, activationRange, engaged);
+    spawnRedGroupExact(this, cx, cz, count, cols, spacing, activationRange, engaged, rkind);
   }
 
   spawnBoss(
@@ -284,7 +338,10 @@ export class World {
     wave: number,
     slamDamage = this.config.boss.slamDamageBase,
     reinforceBudget = 0,
+    kind: BossKind = 'hammer',
+    initialDelay = 0,
   ): BossState {
+    const delayed = initialDelay > 0;
     const boss: BossState = {
       id: this.nextBossId++,
       x,
@@ -292,14 +349,18 @@ export class World {
       hp,
       maxHp: hp,
       wave,
-      state: 'approach',
-      timer: 0,
+      state: delayed ? 'recover' : 'approach',
+      timer: delayed ? initialDelay : 0,
       lockX: x,
       lockZ: z,
       slamDamage,
       elapsed: 0,
-      reinforceTimer: this.config.boss.reinforceInterval,
+      reinforceTimer: delayed
+        ? Math.max(this.config.boss.reinforceInterval, initialDelay + 1)
+        : this.config.boss.reinforceInterval,
       reinforceBudget,
+      kind,
+      phaseCount: 0,
     };
     this.bosses.push(boss);
     return boss;
@@ -361,6 +422,8 @@ export class World {
         this.rhp[write] = this.rhp[read];
         this.rmaxhp[write] = this.rmaxhp[read];
         this.rtier[write] = this.rtier[read];
+        this.rkind[write] = this.rkind[read];
+        this.rslow[write] = this.rslow[read];
         this.ruid[write] = this.ruid[read];
         this.rengaged[write] = this.rengaged[read];
         this.rhomeZ[write] = this.rhomeZ[read];
@@ -384,10 +447,30 @@ export class World {
         this.vz[write] = this.vz[read];
         this.age[write] = this.age[read];
         this.admg[write] = this.admg[read];
+        this.akind[write] = this.akind[read];
+        this.atier[write] = this.atier[read];
+        this.apierce[write] = this.apierce[read];
       }
       write++;
     }
     this.arrowCount = write;
+  }
+
+  compactEnemyShots(dead: Uint8Array): void {
+    let write = 0;
+    for (let read = 0; read < this.enemyShotCount; read++) {
+      if (dead[read]) continue;
+      if (write !== read) {
+        this.ex[write] = this.ex[read];
+        this.ez[write] = this.ez[read];
+        this.evx[write] = this.evx[read];
+        this.evz[write] = this.evz[read];
+        this.eage[write] = this.eage[read];
+        this.edmg[write] = this.edmg[read];
+      }
+      write++;
+    }
+    this.enemyShotCount = write;
   }
 
   recordDamage(amount: number): void {

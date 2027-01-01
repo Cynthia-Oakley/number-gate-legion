@@ -2,6 +2,16 @@ export type GateOp = 'add' | 'sub' | 'mul';
 export type GateKind = 'unit' | 'weapon';
 export type GateColor = 'blue' | 'yellow' | 'red';
 
+export type BossKind = 'hammer' | 'charger' | 'burn' | 'freeze' | 'meteor';
+export type BossStateKind = 'approach' | 'windup' | 'active' | 'recover';
+export const RED_KIND = { melee: 0, shield: 1, rusher: 2, thrower: 3 } as const;
+export type RedKindCode = (typeof RED_KIND)[keyof typeof RED_KIND];
+export type ProjectileKind = 'arrow' | 'fire' | 'ice' | 'pierce';
+export const PROJECTILE_CODE = { arrow: 0, fire: 1, ice: 2, pierce: 3 } as const;
+export const PROJECTILE_FROM_CODE: ProjectileKind[] = ['arrow', 'fire', 'ice', 'pierce'];
+export type SegmentKind = 'supply' | 'ambush' | 'boss' | 'elite';
+export type RunMode = 'levels' | 'endless';
+
 export interface GateDef {
   id: number;
   x: number;
@@ -11,6 +21,7 @@ export interface GateDef {
   value: number;
   color: GateColor;
   groupId?: number;
+  projectileKind?: ProjectileKind;
 }
 
 export interface PillarDef {
@@ -31,6 +42,17 @@ export interface MobGroupDef {
   cols: number;
   spacing: number;
   activationRange: number;
+  rkind?: RedKindCode;
+}
+
+export interface BossSpawnDef {
+  kind: BossKind;
+  x: number;
+  z: number;
+  hp: number;
+  escort: number;
+  reinforceBudget: number;
+  initialDelay?: number;
 }
 
 export interface SegmentDef {
@@ -43,6 +65,9 @@ export interface SegmentDef {
   mobs: MobGroupDef[];
   boss: { x: number; z: number; hp: number; escort: number; reinforceBudget?: number };
   slamDamage: number;
+  bosses?: BossSpawnDef[];
+  kind?: SegmentKind;
+  endZ?: number;
 }
 
 export interface LevelConfig {
@@ -69,7 +94,7 @@ export interface BossState {
   hp: number;
   maxHp: number;
   wave: number;
-  state: 'approach' | 'windup' | 'recover';
+  state: BossStateKind;
   timer: number;
   lockX: number;
   lockZ: number;
@@ -77,6 +102,19 @@ export interface BossState {
   elapsed: number;
   reinforceTimer: number;
   reinforceBudget: number;
+  kind: BossKind;
+  phaseCount: number;
+}
+
+export interface HazardState {
+  id: number;
+  kind: 'burn' | 'freeze' | 'meteor';
+  x: number;
+  z: number;
+  radius: number;
+  remaining: number;
+  tickTimer: number;
+  damage: number;
 }
 
 export interface InputCommand {
@@ -91,6 +129,8 @@ export type SimEvent =
   | { type: 'pillarHit'; pillarId: number }
   | { type: 'pillarBreak'; pillarId: number; x: number; z: number }
   | { type: 'slam'; x: number; z: number; radius: number; killed: number }
+  | { type: 'meteorBurst'; x: number; z: number; radius: number; killed: number }
+  | { type: 'arrowHit'; x: number; z: number; kind: ProjectileKind }
   | { type: 'bossDie'; x: number; z: number }
   | { type: 'segmentStart'; segment: number }
   | { type: 'gameOver'; victory: boolean };

@@ -1,5 +1,17 @@
 import type { BalanceConfig } from '../../config/balance';
+import { RED_KIND, type RedKindCode } from '../types';
 import type { World } from '../world';
+
+export function redKindKey(rkind: RedKindCode): 'melee' | 'shield' | 'rusher' | 'thrower' {
+  if (rkind === RED_KIND.shield) return 'shield';
+  if (rkind === RED_KIND.rusher) return 'rusher';
+  if (rkind === RED_KIND.thrower) return 'thrower';
+  return 'melee';
+}
+
+export function redHpMul(rkind: RedKindCode, cfg: BalanceConfig): number {
+  return cfg.redKinds[redKindKey(rkind)].hpMul;
+}
 
 export interface BlueUnitRecord {
   tier: number;
@@ -23,6 +35,9 @@ export interface RedUnitRecord {
   homeZ: number;
   act: number;
   guard: number;
+  rkind: RedKindCode;
+  rslow: number;
+  count: number;
 }
 
 export function tierFactor(tier: number, mergeK: number): number {
@@ -34,8 +49,12 @@ export function maxBlueHp(tier: number, cfg: BalanceConfig): number {
   return cfg.archer.hp * tierFactor(tier, cfg.tier.mergeK);
 }
 
-export function maxRedHp(tier: number, cfg: BalanceConfig): number {
-  return cfg.red.baseHp * tierFactor(tier, cfg.tier.mergeK);
+export function maxRedHp(
+  tier: number,
+  cfg: BalanceConfig,
+  rkind: RedKindCode = RED_KIND.melee,
+): number {
+  return cfg.red.baseHp * redHpMul(rkind, cfg) * tierFactor(tier, cfg.tier.mergeK);
 }
 
 export function blueEquivalent(world: World): number {
@@ -48,7 +67,9 @@ export function blueEquivalent(world: World): number {
 export function redEquivalent(world: World): number {
   const K = world.config.tier.mergeK;
   let sum = 0;
-  for (let i = 0; i < world.redCount; i++) sum += tierFactor(world.rtier[i], K);
+  for (let i = 0; i < world.redCount; i++) {
+    sum += tierFactor(world.rtier[i], K) * redHpMul(world.rkind[i] as RedKindCode, world.config);
+  }
   return sum;
 }
 
@@ -355,7 +376,8 @@ function collectRed(world: World): Map<number, RedUnitRecord[]> {
   const cfg = world.config;
   for (let i = 0; i < world.redCount; i++) {
     const t = Math.max(1, world.rtier[i] || 1);
-    const maxHp = maxRedHp(t, cfg);
+    const rk = (world.rkind[i] || RED_KIND.melee) as RedKindCode;
+    const maxHp = maxRedHp(t, cfg, rk);
     bucketOf(buckets, t).push({
       tier: t,
       hpRatio: maxHp > 0 ? world.rhp[i] / maxHp : 1,
@@ -368,6 +390,9 @@ function collectRed(world: World): Map<number, RedUnitRecord[]> {
       homeZ: world.rhomeZ[i],
       act: world.ractivation[i],
       guard: world.rguard[i],
+      rkind: rk,
+      rslow: world.rslow[i] || 0,
+      count: 1,
     });
   }
   return buckets;
@@ -388,6 +413,8 @@ function reduceRed(
     const nextTier = tier + 1;
     const next = mergeGroup(list, nTake, (avgRatio, sample) => {
       const first = sample[0];
+      let maxSlow = 0;
+      for (const s of sample) if (s.rslow > maxSlow) maxSlow = s.rslow;
       return {
         tier: nextTier,
         hpRatio: avgRatio,
@@ -400,6 +427,9 @@ function reduceRed(
         homeZ: first?.homeZ ?? 0,
         act: first?.act ?? 0,
         guard: first?.guard ?? 0,
+        rkind: first?.rkind ?? RED_KIND.melee,
+        rslow: maxSlow,
+        count: 1,
       };
     });
     bucketOf(buckets, nextTier).push(next);
@@ -417,9 +447,11 @@ function writeRed(world: World, buckets: Map<number, RedUnitRecord[]>): void {
       world.rx[w] = rec.x;
       world.rz[w] = rec.z;
       world.rcool[w] = rec.cool;
-      world.rmaxhp[w] = maxRedHp(rec.tier, cfg);
+      world.rmaxhp[w] = maxRedHp(rec.tier, cfg, rec.rkind);
       world.rhp[w] = rec.hpRatio * world.rmaxhp[w];
       world.rtier[w] = rec.tier;
+      world.rkind[w] = rec.rkind;
+      world.rslow[w] = rec.rslow;
       world.ruid[w] = rec.uid > 0 ? rec.uid : world.nextRedUid++;
       world.rengaged[w] = rec.engaged;
       world.rhomeX[w] = rec.homeX;
@@ -449,6 +481,7 @@ export function spawnRedGroupExact(
   spacing: number,
   activationRange: number,
   engaged: boolean,
+  rkind: RedKindCode = RED_KIND.melee,
 ): void {
   const cfg = world.config;
   const n = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0));
@@ -472,6 +505,9 @@ export function spawnRedGroupExact(
       homeZ: cz,
       act: activationRange,
       guard: engaged ? 0 : 1,
+      rkind,
+      rslow: 0,
+      count: 1,
     });
   }
   reduceRed(
@@ -519,6 +555,9 @@ export function spawnRedGroupBudget(
         homeZ: cz,
         act: activationRange,
         guard: engaged ? 0 : 1,
+        rkind: RED_KIND.melee,
+        rslow: 0,
+        count: 1,
       });
     }
   }
