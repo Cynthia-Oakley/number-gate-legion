@@ -164,6 +164,8 @@ export function updateArrows(dt: number, world: World): void {
 }
 
 export function updateRedMovement(dt: number, world: World): void {
+  buildBlueGrid(world);
+  const meleeRange = world.config.red.meleeRange;
   for (let i = 0; i < world.redCount; i++) {
     const dx = world.anchorX - world.rx[i];
     const dz = world.anchorZ - world.rz[i];
@@ -176,18 +178,12 @@ export function updateRedMovement(dt: number, world: World): void {
         continue;
       }
     }
-    if (distToAnchor <= world.config.red.meleeRange * 0.7 && !world.rguard[i]) continue;
-    const uid = world.ruid[i];
-    let tx = world.anchorX + (hash01(uid * 3 + 1) - 0.5) * 5.0;
-    let tz = world.anchorZ + (hash01(uid * 3 + 2) - 0.5) * 4.0;
+    let tx = world.anchorX + (hash01(world.ruid[i] * 3 + 1) - 0.5) * 4.0;
+    let tz = world.anchorZ + (hash01(world.ruid[i] * 3 + 2) - 0.5) * 3.0;
     if (world.rguard[i]) {
       const leash = world.config.red.guardLeash;
       tz = Math.min(Math.max(tz, world.rhomeZ[i] - leash), world.rhomeZ[i] + 3);
       tx = Math.min(Math.max(tx, world.rhomeX[i] - 6), world.rhomeX[i] + 6);
-      const dtHome = Math.hypot(tx - world.rx[i], tz - world.rz[i]);
-      if (dtHome < 0.2 && distToAnchor > 6) continue;
-    } else if (distToAnchor <= world.config.red.meleeRange * 0.7) {
-      continue;
     }
     const vx = tx - world.rx[i];
     const vz = tz - world.rz[i];
@@ -196,6 +192,9 @@ export function updateRedMovement(dt: number, world: World): void {
     const step = Math.min(d, world.config.red.speed * dt);
     let nx = world.rx[i] + (vx / d) * step;
     let nz = world.rz[i] + (vz / d) * step;
+    if (findNearestBlueInRange(world, nx, nz, meleeRange * 0.9, deadBlueScratch).idx >= 0) {
+      continue;
+    }
     for (let p = 0; p < world.pillars.length; p++) {
       const pillar = world.pillars[p];
       if (!pillar.alive) continue;
@@ -240,7 +239,7 @@ function findNearestBlueInRange(
   z: number,
   range: number,
   deadBlue: Uint8Array,
-): number {
+): { idx: number; distSq: number } {
   const rSq = range * range;
   let bestJ = -1;
   let bestD = rSq;
@@ -257,7 +256,7 @@ function findNearestBlueInRange(
       const base = cell * BUCKET_CAP;
       for (let k = 0; k < n; k++) {
         const j = gridBuckets[base + k];
-        if (deadBlue[j]) continue;
+        if (deadBlue[j] || world.bhp[j] <= 0) continue;
         const vx = world.bx[j] - x;
         const vz = world.bz[j] - z;
         const dSq = vx * vx + vz * vz;
@@ -268,7 +267,7 @@ function findNearestBlueInRange(
       }
     }
   }
-  return bestJ;
+  return { idx: bestJ, distSq: bestD };
 }
 
 export function updateMelee(dt: number, world: World): void {
@@ -276,38 +275,73 @@ export function updateMelee(dt: number, world: World): void {
   deadBlueScratch.fill(0, 0, world.blueCount);
   deadRedScratch.fill(0, 0, world.redCount);
   const range = world.config.red.meleeRange;
-  let lostBlue = 0;
+  const K = world.config.tier.mergeK;
 
+  // 蓝兵近战反击（单体）
+  for (let j = 0; j < world.blueCount; j++) {
+    if (world.bhp[j] <= 0 || deadBlueScratch[j]) continue;
+    world.bmelee[j] -= dt;
+    if (world.bmelee[j] > 0) continue;
+    let bestR = -1;
+    let bestD = range * range;
+    for (let r = 0; r < world.redCount; r++) {
+      if (deadRedScratch[r] || world.rhp[r] <= 0) continue;
+      const dx = world.rx[r] - world.bx[j];
+      const dz = world.rz[r] - world.bz[j];
+      const dSq = dx * dx + dz * dz;
+      if (dSq <= bestD) {
+        bestD = dSq;
+        bestR = r;
+      }
+    }
+    if (bestR < 0) {
+      if (world.bmelee[j] < 0) world.bmelee[j] = 0;
+      continue;
+    }
+    const blueDmg =
+      K ** (Math.max(1, world.btier[j] || 1) - 1) * world.config.red.blueMeleeBaseDamage;
+    const beforeRedHp = world.rhp[bestR];
+    world.rhp[bestR] -= blueDmg;
+    world.recordDamage(Math.min(beforeRedHp, blueDmg));
+    world.bmelee[j] = world.config.red.blueDamageInterval;
+    if (world.rhp[bestR] <= 0 && !deadRedScratch[bestR]) {
+      deadRedScratch[bestR] = 1;
+      world.stats.redKilled++;
+      world.events.push({ type: 'mobDie', x: world.rx[bestR], z: world.rz[bestR], faction: 'red' });
+    }
+  }
+
+  // 红兵近战攻击（每次冷却 1 个最近目标）
+  let lostBlue = 0;
+  let lostPower = 0;
   for (let i = 0; i < world.redCount; i++) {
+    if (deadRedScratch[i] || world.rhp[i] <= 0) continue;
     const near = findNearestBlueInRange(world, world.rx[i], world.rz[i], range, deadBlueScratch);
-    if (near < 0) continue;
+    if (near.idx < 0) continue;
     world.rcool[i] -= dt;
     if (world.rcool[i] > 0) continue;
-
-    const targetBlue = findNearestBlueInRange(
-      world,
-      world.rx[i],
-      world.rz[i],
-      range,
-      deadBlueScratch,
-    );
-    if (targetBlue < 0) continue;
-    deadRedScratch[i] = 1;
-    deadBlueScratch[targetBlue] = 1;
-    lostBlue++;
-    world.events.push({ type: 'mobDie', x: world.rx[i], z: world.rz[i], faction: 'red' });
-    world.events.push({
-      type: 'mobDie',
-      x: world.bx[targetBlue],
-      z: world.bz[targetBlue],
-      faction: 'blue',
-    });
+    const targetBlue = near.idx;
+    const redDmg = world.config.red.damageBase * K ** (Math.max(1, world.rtier[i] || 1) - 1);
+    world.bhp[targetBlue] -= redDmg;
+    world.rcool[i] = world.config.red.attackInterval;
+    if (world.bhp[targetBlue] <= 0 && !deadBlueScratch[targetBlue]) {
+      deadBlueScratch[targetBlue] = 1;
+      lostBlue++;
+      lostPower += K ** (Math.max(1, world.btier[targetBlue] || 1) - 1);
+      world.events.push({
+        type: 'mobDie',
+        x: world.bx[targetBlue],
+        z: world.bz[targetBlue],
+        faction: 'blue',
+      });
+    }
   }
 
   if (lostBlue > 0) {
     world.stats.meleeLost += lostBlue;
-    world.compactBlues(deadBlueScratch);
+    world.stats.powerLostMelee += lostPower;
   }
+  world.compactBlues(deadBlueScratch);
   world.compactReds(deadRedScratch);
 }
 

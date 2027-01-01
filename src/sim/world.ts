@@ -5,6 +5,7 @@ import { updateBosses } from './systems/boss';
 import { updateCombat } from './systems/combat';
 import { updateGates } from './systems/gates';
 import { updateMovement } from './systems/movement';
+import { updateSegments } from './systems/segments';
 import type {
   BossState,
   GateColor,
@@ -153,18 +154,7 @@ export class World {
     const seg0 = this.level.segments[0];
     if (seg0) {
       this.loadSegmentContent(seg0);
-      this.spawnBoss(seg0.boss.x, seg0.boss.z, seg0.boss.hp, seg0.index, seg0.slamDamage);
-      if (seg0.boss.escort > 0) {
-        this.spawnRedGroup(
-          seg0.boss.x,
-          seg0.boss.z + 1.5,
-          seg0.boss.escort,
-          8,
-          0.7,
-          this.config.red.activationRange,
-          true,
-        );
-      }
+      this.drainEvents();
     }
   }
 
@@ -383,6 +373,7 @@ export class World {
     updateGates(this);
     updateCombat(dt, this);
     if (this.blueCount > 0) updateBosses(dt, this);
+    updateSegments(dt, this);
 
     this.flushTickDamage();
 
