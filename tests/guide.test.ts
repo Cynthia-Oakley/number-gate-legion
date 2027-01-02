@@ -85,10 +85,22 @@ describe('内置图鉴与新手教程内容（动态读配置 SSOT）', () => {
     const burnEntry = t.entries.find((e) => e.id === 'boss-burn');
     if (!burnEntry) throw new Error('missing boss-burn entry');
     const burnText = JSON.stringify(burnEntry);
-    expect(burnText).toContain(`${Math.round(BALANCE.bossKinds.burn.hpTickRatio * 100)}%`);
+    expect(burnText).toContain(`${Math.round(100 / BALANCE.bossKinds.burn.laneCount)}%`);
     expect(burnText).toContain(`${BALANCE.bossKinds.burn.duration}s`);
-    expect(burnText).toContain('重叠');
-    expect(burnText).toContain('只');
+    expect(burnText).toContain(`${BALANCE.bossKinds.burn.damageMul}`);
+    expect(burnText).toContain('固定伤害');
+    expect(burnText).not.toContain('最大生命百分比扣血');
+
+    const meteorEntry = t.entries.find((e) => e.id === 'boss-meteor');
+    if (!meteorEntry) throw new Error('missing boss-meteor entry');
+    const meteorText = JSON.stringify(meteorEntry);
+    expect(meteorText).toContain(`${BALANCE.bossKinds.meteor.waveCount * BALANCE.bossKinds.meteor.perWave} 颗`);
+    expect(meteorText).toContain('落点不追人');
+
+    const bossRules = t.entries.find((e) => e.id === 'tut-boss-rules') ?? pickTab('tutorial').entries.find((e) => e.id === 'tut-boss-rules');
+    const rulesText = JSON.stringify(bossRules);
+    expect(rulesText).toContain('虚弱');
+    expect(rulesText).toContain(`${BALANCE.boss.recoverDamageMul} 倍`);
   });
 
   it('中立单位覆盖加减乘法门、互斥与微门链、武器门面值规则与石柱双阻挡', () => {
@@ -114,15 +126,19 @@ describe('内置图鉴与新手教程内容（动态读配置 SSOT）', () => {
     const curve = structuredClone(LEVEL_CURVE);
     cfg.tier.mergeK = 4;
     cfg.limits.blueSlotCap = 77;
-    cfg.bossKinds.burn.hpTickRatio = 0.31;
+    cfg.bossKinds.burn.damageMul = 0.31;
     cfg.bossKinds.burn.recover = 3.3;
+    cfg.bossKinds.meteor.waveCount = 4;
+    cfg.boss.recoverDamageMul = 1.6;
     curve.pillarHighHp = 555;
     const tabs = buildGuideTabs(cfg, curve);
     const all = JSON.stringify(tabs);
     expect(all).toContain('K=4');
     expect(all).toContain('77');
-    expect(all).toContain('31%');
+    expect(all).toContain('0.31');
     expect(all).toContain('3.3s');
+    expect(all).toContain('8 颗');
+    expect(all).toContain('1.6 倍');
     expect(all).toContain('555');
   });
 });

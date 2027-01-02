@@ -36,6 +36,7 @@ export interface HeadlessResult {
   maxBlueModelsSeen: number;
   maxRedModelsSeen: number;
   cpuMs: number;
+  bossTtks: number[];
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
@@ -363,11 +364,25 @@ export function runHeadlessLevel(options: HeadlessOptions): HeadlessResult {
   let maxRed = world.redCount;
   let maxEquivalent = world.blueEquivalent;
   let nonFiniteTicks = 0;
+  const bossFirstSeen = new Map<number, number>();
+  const bossTtks: number[] = [];
 
   const cpuStart = performance.now();
   for (let i = 0; i < maxTicks && world.phase === 'playing'; i++) {
     world.tick(dt, controller(world, dt));
     world.drainEvents();
+    const aliveBossIds = new Set<number>();
+    for (const b of world.bosses) {
+      if (b.hp <= 0) continue;
+      aliveBossIds.add(b.id);
+      if (!bossFirstSeen.has(b.id)) bossFirstSeen.set(b.id, world.time);
+    }
+    for (const [id, seenAt] of bossFirstSeen) {
+      if (!aliveBossIds.has(id)) {
+        bossTtks.push(+(world.time - seenAt).toFixed(2));
+        bossFirstSeen.delete(id);
+      }
+    }
     if (world.blueCount > maxBlue) maxBlue = world.blueCount;
     if (world.redCount > maxRed) maxRed = world.redCount;
     const eq = world.blueEquivalent;
@@ -399,5 +414,6 @@ export function runHeadlessLevel(options: HeadlessOptions): HeadlessResult {
     maxBlueModelsSeen: maxBlue,
     maxRedModelsSeen: maxRed,
     cpuMs: +cpuMs.toFixed(1),
+    bossTtks,
   };
 }
