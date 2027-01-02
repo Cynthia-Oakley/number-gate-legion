@@ -2,6 +2,7 @@ import type { BalanceConfig } from '../config/balance';
 import type { LevelCurveConfig } from '../config/levels';
 import { createRng } from './rng';
 import { weaponStreamCount } from './systems/combat';
+import { hazardDistance } from './systems/hazards';
 import { blueEquivalent } from './systems/squad';
 import type { InputCommand, RunMode } from './types';
 import { World } from './world';
@@ -35,6 +36,7 @@ export interface HeadlessResult {
   maxBlueModelsSeen: number;
   maxRedModelsSeen: number;
   cpuMs: number;
+  bossTtks: number[];
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
@@ -45,15 +47,20 @@ function hazardCostNear(world: World, x: number, az: number): number {
   let c = 0;
   for (const h of world.hazards) {
     if (h.remaining <= 0) continue;
-    const near = Math.min(Math.hypot(x - h.x, az - h.z), Math.hypot(x - h.x, az + 1.8 - h.z));
+    const near = Math.min(hazardDistance(h, x, az), hazardDistance(h, x, az + 1.8));
     if (h.kind === 'burn') {
-      if (near <= h.radius + 0.5) c += bcfg.hpTickRatio * 210 + 12 * clamp(h.remaining / 2, 0, 1);
+      if ((h.warmup ?? 0) > 0) {
+        if (near < 0.6) c += 95;
+        else if (near < 1.3) c += 25;
+      } else if (near < 0.8) {
+        c += 150 * clamp(h.remaining / Math.max(0.1, bcfg.duration), 0.4, 1.2);
+      }
     } else if (h.kind === 'meteor') {
       const urgency = 1 - clamp(h.remaining / Math.max(0.05, fallTime), 0, 1) + 0.3;
-      if (near <= h.radius + 0.5) c += 110 + 70 * urgency;
-      else if (near <= h.radius + 2.0) c += 24 * (1 - (near - h.radius - 0.5) / 1.5);
+      if (near <= 0.6) c += 100 + 60 * urgency;
+      else if (near <= 1.6) c += 22 * (1 - (near - 0.6) / 1.0);
     } else if (h.kind === 'freeze') {
-      if (near <= h.radius + 0.3) c += 12;
+      if (near <= 0.3) c += 12;
     }
   }
   return c;
@@ -357,11 +364,25 @@ export function runHeadlessLevel(options: HeadlessOptions): HeadlessResult {
   let maxRed = world.redCount;
   let maxEquivalent = world.blueEquivalent;
   let nonFiniteTicks = 0;
+  const bossFirstSeen = new Map<number, number>();
+  const bossTtks: number[] = [];
 
   const cpuStart = performance.now();
   for (let i = 0; i < maxTicks && world.phase === 'playing'; i++) {
     world.tick(dt, controller(world, dt));
     world.drainEvents();
+    const aliveBossIds = new Set<number>();
+    for (const b of world.bosses) {
+      if (b.hp <= 0) continue;
+      aliveBossIds.add(b.id);
+      if (!bossFirstSeen.has(b.id)) bossFirstSeen.set(b.id, world.time);
+    }
+    for (const [id, seenAt] of bossFirstSeen) {
+      if (!aliveBossIds.has(id)) {
+        bossTtks.push(+(world.time - seenAt).toFixed(2));
+        bossFirstSeen.delete(id);
+      }
+    }
     if (world.blueCount > maxBlue) maxBlue = world.blueCount;
     if (world.redCount > maxRed) maxRed = world.redCount;
     const eq = world.blueEquivalent;
@@ -393,5 +414,6 @@ export function runHeadlessLevel(options: HeadlessOptions): HeadlessResult {
     maxBlueModelsSeen: maxBlue,
     maxRedModelsSeen: maxRed,
     cpuMs: +cpuMs.toFixed(1),
+    bossTtks,
   };
 }

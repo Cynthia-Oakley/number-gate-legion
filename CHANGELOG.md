@@ -6,6 +6,35 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-02
+
+### Added
+
+- **Boss「虚弱输出窗口」机制**：Boss 每次完成前摇出招后的恢复硬直进入虚弱状态（`BossState.hasActed` 区分出招后硬直与第二只 Boss 登场前的初始延迟休眠），受到蓝箭伤害乘 `boss.recoverDamageMul`（当前 `1.5` 倍）；虚弱 Boss 全身泛金色呼吸光提示、HUD Boss 状态显示「虚弱! / 虚弱窗口」（初始延迟休眠显示「准备中」），奖励「躲技能 → 抓后摇集火」节奏。
+- **落石预警内圈倒计时**：地面落石预警圈在固定外圈基础上新增深红内圈圆盘，随下落倒计时推进逐渐放大（内圈涨满外圈即爆炸），一眼读出剩余落石时间。
+- **灼烧预警琥珀框与矩形燃烧条带**：灼烧区域在 Boss 整个前摇期间就以脉动琥珀色矩形预警框提前画在地面（`HazardState.warmup` 预热期 0 伤害），点燃后显示为实心橙红矩形火带。
+- **双 Boss 组合规则与精选连招权重**：新增配置 `allowSameKindPair`（默认 `false`，双 Boss 必异种）、`bossDenialKinds`（默认 `['burn','meteor']`）与 `maxDenialBossesPerSegment`（默认 `1`，区域压制型 Boss 同屏最多 1 只，`灼烧+落石`、`灼烧+灼烧`、`落石+落石` 概率恒为 0），以及精选互补连招权重 `bossPairWeightMul`（提高「重锤+冻结」「冲撞+冻结」「重锤+冲撞」等单体可解、组合有化学反应的搭配出现率），对普通 Boss 段、精英段、关底与无尽双 Boss 段统一生效。
+- **仿真 Boss 存活时长（TTK）指标**：`HeadlessResult` 新增 `bossTtks`，`npm run sim` 输出各关 `casual`/`smart` 击杀 Boss 所需时长的 P10 / 中位数 / P90 与 `<2.5s` 秒杀占比，以及无尽各档 Boss TTK；仿真标题版本号自动读取 `package.json`。
+
+### Changed
+
+- **灼烧地板 Boss 彻底重做（不再百分比扣血、不再全屏撒火）**：
+  - 范围改为**单块矩形火带**：把道路横向等分为 `burn.laneCount`（3）份，每次随机选中其中一份（宽恰为道路 1/3、纵深 `burn.zoneDepth`），另外 2/3 路面全程完全无火；进入前摇瞬间就锁定该段并生成带 `warmup`（等于实际前摇时长，狂暴缩短前摇时同步缩短）的预警火带，前摇结束即点燃。
+  - 伤害由「每跳扣自身最大生命 24% 比例」改为**固定伤害** `slamDamage * burn.damageMul`（生成时快照，每 `tickInterval` 0.75s 一跳、净燃烧 `duration` 3.2s）：高阶兵凭 HP 上限明显更抗烧，1 阶小兵更怕火，兵阶合成升阶的生存收益不再被百分比扣血抹平。
+  - 新火带预警生成时直接替换场上旧火带，全场任意时刻最多 1 块灼烧区域，从根上消除跨轮火池相位错开叠伤；独立恢复 `burn.recover` 3.2s。
+- **落石 Boss 削弱与可解化**：横向落点由「每波取实时 `anchorX` 追踪玩家」改为围绕**前摇锁定的 `lockX`** 在 `spreadX`（±5.5）内散布（纵向围绕 `lockZ` ±`spreadZ/2`）——轰炸开始后玩家横移离开锁定区即可躲开整轮落石；波数改为显式整数 `meteor.waveCount`（3 波）按 `interval` 精确发射（消除浮点波数误差），每波颗数 3→2（一轮共 6 颗，原 12 颗），半径 1.9→1.7、下落预警 1.05s→1.35s、单颗伤害系数 `0.32→0.28`、独立恢复 `meteor.recover` 2.3s。
+- **Boss 血量与玩家真实 DPS 曲线对齐 + 有限幅软校准**：
+  - 实测定位原「有时秒杀有时刮痧」根因：玩家在每关内吃抉择门与武器门复利，Boss 出场时理论 DPS 段内增长约 **8.2 倍/段**（跨关约 1.6 倍），而旧 Boss HP 段增长仅 1.65 倍导致第 2 段起中位击杀时长仅 0.2~0.7s。新增独立 `bossHpLevelGrowth`（1.6）与 `bossHpSegmentGrowth`（8.2）解耦于红兵预算增长，`bossHpBase` 调为 850、`dualBossHpMul` 0.6、`eliteBossHpMul` 1.15。
+  - `SegmentDef` 携带由曲线拟合的参考 DPS `expectedDps`；`spawnSegmentBosses` 在 Boss 实际入场时刻按实时理论 DPS 做有限幅校准 `adaptBossHp`：`clamp((currentDps/expectedDps)^hpAdaptAlpha, min, max)`（`hpAdaptAlpha` 0.6、下限 0.15、上限 10），保留吃门变强的击杀收益，同时把中位 TTK 收敛到约 7~11 秒（各关 `<2.5s` 秒杀率降至 0.7%~9.6%）。
+- **无尽曲线重新配平**：修掉原前 3 段 Boss HP 死平、锤伤却按 3.2 倍/段暴涨的错位——Boss 静态 HP 从第 1 段起平滑增长（`endlessBossGrowth` 2.09），红兵 mob 与增援预算增速 `endlessGrowth` 调至 2.6（解决后段红兵被玩家 2 倍以上增速的 DPS 瞬秒、无法近身造成压力的问题），`endlessSlamGrowth` 调至 1.75；30 seeds 下普通/认真玩家平均坚持约 18.5 段（中位 18.5~19、最大 27 段），挂机约 2 段、瞎打约 4 段。
+- **渲染与细节同步**：地面危害 `maxHazards` 满上限时拒绝新增非灼烧危害物而不再挤掉灼烧火带；冻结冰面 `patchCount` 修正为与 `maxCoverage` 真实容量一致的 4 片并把 `minDist/maxDist` 收进配置；图鉴 Boss 通用规则卡与灼烧、落石、冻结、重锤卡全部按新机制与配置插值重写。
+
+### Fixed
+
+- 修复落石波数用 `activeDuration / interval` 浮点推算在整倍数边界可能多发一波的问题（改用整数 `waveCount` 判断）。
+- 修复同帧多颗重叠落石爆炸对同一蓝兵重复结算多次伤害导致瞬间减员的问题（同帧对爆炸圆并集内的蓝兵只结算一次最大单颗伤害；当帧总击杀按伤害归属精确分摊到 `meteorBurst` 事件，不重复计数）。
+- 修复图鉴与文档残留 `v0.3.0/v0.3.1` 过期版本号与旧灼烧百分比扣血描述的问题。
+
 ## [0.4.0] - 2027-01-02
 
 ### Added

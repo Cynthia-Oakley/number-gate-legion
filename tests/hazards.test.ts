@@ -23,7 +23,7 @@ function hazardWorld(mutate?: Parameters<typeof makeTestConfig>[0]) {
 }
 
 describe('灼烧火池生命周期与伤害', () => {
-  it('生成首跳不瞬烫，按比例慢慢烧最大生命（非固定高伤秒杀）且不污染蓝方 DPS，圈外不掉血', () => {
+  it('生成首跳不瞬烫、warmup 预热期不扣血，点燃后按快照固定伤害扣血且不污染蓝方 DPS，圈外不掉血', () => {
     const w = hazardWorld();
     w.spawnBlue(2, 0, 0);
     w.bx[0] = 0;
@@ -32,41 +32,36 @@ describe('灼烧火池生命周期与伤害', () => {
     w.bz[1] = 7;
     w.bcool.fill(0.5);
     const bcfg = w.config.bossKinds.burn;
-    const ratio = bcfg.hpTickRatio;
-    expect(ratio).toBeGreaterThan(0);
-    expect(ratio).toBeLessThan(0.5);
     const interval = bcfg.tickInterval;
+    const tickDmg = 1.5;
     const h = addHazard(w, {
       kind: 'burn',
       x: 0,
       z: 0,
       radius: 3,
-      remaining: 5,
+      halfW: 3,
+      halfD: 4,
+      remaining: 1 + 5,
+      warmup: 1,
       tickTimer: interval,
-      damage: 999, // 旧固定伤害字段不再用于 burn 结算，防止高 slamDamage 放大成一击秒
+      damage: tickDmg,
     });
     expect(h).not.toBeNull();
-    updateHazards(0.1, w);
-    expect(w.bhp[0]).toBeCloseTo(w.config.archer.hp, 5);
-    for (let i = 0; i < Math.ceil((interval + 0.05) / DT); i++) {
-      w.bx[0] = 0;
-      w.bz[0] = 0;
-      w.bx[1] = 7;
-      w.bz[1] = 7;
-      w.tick(DT, { dx: 0, dz: 0 });
-      w.drainEvents();
-    }
-    expect(w.bhp[0]).toBeCloseTo(w.config.archer.hp * (1 - ratio), 4);
+    updateHazards(0.5, w);
+    expect(w.bhp[0]).toBeCloseTo(w.config.archer.hp, 5); // warmup 内不掉血
+    updateHazards(0.6, w); // 跨过 warmup=1 时刻
+    expect(w.bhp[0]).toBeCloseTo(w.config.archer.hp, 5); // 刚点燃还未到首跳
+    updateHazards(interval + 0.05, w);
+    expect(w.bhp[0]).toBeCloseTo(w.config.archer.hp - tickDmg, 4);
     expect(w.bhp[1]).toBeCloseTo(w.config.archer.hp, 4);
     expect(w.getRecentDps()).toBe(0);
   });
 
-  it('重叠火池不再重复叠伤：两片火池同节拍重叠覆盖时同一蓝兵只扣一份比例伤害', () => {
+  it('重叠火池不再重复叠伤：两片火池同节拍重叠覆盖时同一蓝兵只扣一份最大固定伤害', () => {
     const w = hazardWorld();
     w.spawnBlue(1, 0, 0);
     w.bx[0] = 0;
     w.bz[0] = 0;
-    const bcfg = w.config.bossKinds.burn;
     addHazard(w, {
       kind: 'burn',
       x: 0,
@@ -74,7 +69,7 @@ describe('灼烧火池生命周期与伤害', () => {
       radius: 3,
       remaining: 5,
       tickTimer: 0.05,
-      damage: 50,
+      damage: 1.2,
     });
     addHazard(w, {
       kind: 'burn',
@@ -83,18 +78,21 @@ describe('灼烧火池生命周期与伤害', () => {
       radius: 3,
       remaining: 5,
       tickTimer: 0.05,
-      damage: 50,
+      damage: 1.5,
     });
-    for (let i = 0; i < 6; i++) updateHazards(0.02, w);
-    const expectedHp = w.config.archer.hp * (1 - bcfg.hpTickRatio);
-    expect(w.bhp[0]).toBeCloseTo(expectedHp, 4);
+    updateHazards(0.1, w);
+    expect(w.bhp[0]).toBeCloseTo(w.config.archer.hp - 1.5, 4);
   });
 
-  it('满血低阶兵站火里前 2 跳不死而是慢慢烧血；高 slamDamage 下也不会一跳秒', () => {
+  it('高阶兵凭 HP 上限更抗烧：固定伤害下 1 阶兵死得早、3 阶兵存活更久', () => {
     const w = hazardWorld();
-    w.spawnBlue(1, 0, 0);
-    w.bx[0] = 0;
+    w.spawnBlue(2, 0, 0);
+    w.bx[0] = -0.5;
     w.bz[0] = 0;
+    w.bx[1] = 0.5;
+    w.bz[1] = 0;
+    w.btier[1] = 3;
+    w.bhp[1] = 36;
     const bcfg = w.config.bossKinds.burn;
     addHazard(w, {
       kind: 'burn',
@@ -103,18 +101,17 @@ describe('灼烧火池生命周期与伤害', () => {
       radius: 3,
       remaining: 5,
       tickTimer: 0.05,
-      damage: 9999,
+      damage: 1.5,
     });
-    const interval = bcfg.tickInterval;
-    // 推进约 1.2 秒（至少跨过两跳间隔，大步长不应单帧多跳）
     for (let i = 0; i < 12; i++) updateHazards(0.1, w);
-    expect(w.blueCount).toBe(1);
-    expect(w.bhp[0]).toBeGreaterThan(0);
-    expect(w.bhp[0]).toBeLessThan(w.config.archer.hp);
-    expect(interval).toBeGreaterThan(0.3);
-    expect(bcfg.duration).toBeLessThan(4.5);
+    const loss1 = 4 - w.bhp[0];
+    const loss3 = 36 - w.bhp[1];
+    expect(loss1).toBeGreaterThan(0);
+    expect(loss3).toBeCloseTo(loss1, 4); // 两者存活期每跳扣绝对值完全相同
+    expect(loss1 / 4).toBeGreaterThan(loss3 / 36); // 但对 1 阶兵的血条比例杀伤远大于 3 阶兵
+    expect(bcfg.tickInterval).toBeGreaterThan(0.3);
+    expect(bcfg.laneCount).toBe(3);
     expect(bcfg.maxCoverage).toBeLessThanOrEqual(0.3);
-    expect(bcfg.patchCount).toBeLessThanOrEqual(3);
     expect(bcfg.recover).toBeGreaterThan(w.config.boss.recover);
   });
 

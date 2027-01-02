@@ -15,6 +15,8 @@ export interface LevelCurveConfig {
   initialWeaponBase: number;
   initialWeaponPerLevel: number;
   bossHpBase: number;
+  bossHpLevelGrowth: number;
+  bossHpSegmentGrowth: number;
   redBudgetBase: number;
   reinforceBudgetBase: number;
   slamDamageBase: number;
@@ -62,6 +64,15 @@ export interface LevelCurveConfig {
   ambushMobMul: number;
   secondBossDelay: number;
   bossKindHpMul: Record<BossKind, number>;
+  bossDenialKinds: BossKind[];
+  maxDenialBossesPerSegment: number;
+  allowSameKindPair: boolean;
+  bossPairWeightMul: Record<string, number>;
+  expectedDpsBase: number;
+  expectedDpsLevelGrowth: number;
+  expectedDpsSegmentGrowth: number;
+  endlessExpectedDpsBase: number;
+  endlessExpectedDpsGrowth: number;
 }
 
 export interface LevelTheme {
@@ -90,7 +101,9 @@ export const LEVEL_CURVE: LevelCurveConfig = {
   initialEBase: 8,
   initialWeaponBase: 0,
   initialWeaponPerLevel: 0,
-  bossHpBase: 450,
+  bossHpBase: 850,
+  bossHpLevelGrowth: 1.6,
+  bossHpSegmentGrowth: 8.2,
   redBudgetBase: 32,
   reinforceBudgetBase: 28,
   slamDamageBase: 12,
@@ -112,15 +125,15 @@ export const LEVEL_CURVE: LevelCurveConfig = {
   pillarLowHp: 3,
   pillarHighHp: 799,
   bossStandoffSpawnDist: 14,
-  dualBossHpMul: 0.72,
-  eliteBossHpMul: 1.2,
+  dualBossHpMul: 0.6,
+  eliteBossHpMul: 1.15,
   eliteReinforceMul: 1.2,
-  endlessGrowth: 1.25,
-  endlessBossGrowth: 3.0,
-  endlessBossHpRampStartIndex: 3,
+  endlessGrowth: 2.6,
+  endlessBossGrowth: 2.09,
+  endlessBossHpRampStartIndex: 1,
   endlessInitialBlue: 24,
   endlessAddGrowth: 1.35,
-  endlessSlamGrowth: 3.2,
+  endlessSlamGrowth: 1.75,
   endlessBaseSingleChance: 0.65,
   endlessSingleChanceDecay: 0.02,
   endlessMinSingleChance: 0.3,
@@ -138,6 +151,15 @@ export const LEVEL_CURVE: LevelCurveConfig = {
   ambushMobMul: 1.25,
   secondBossDelay: 0.7,
   bossKindHpMul: { hammer: 1, charger: 1, burn: 1, freeze: 1, meteor: 1 },
+  bossDenialKinds: ['burn', 'meteor'],
+  maxDenialBossesPerSegment: 1,
+  allowSameKindPair: false,
+  bossPairWeightMul: { 'freeze+hammer': 4, 'charger+freeze': 2.5, 'charger+hammer': 2 },
+  expectedDpsBase: 150,
+  expectedDpsLevelGrowth: 1.6,
+  expectedDpsSegmentGrowth: 8.2,
+  endlessExpectedDpsBase: 340,
+  endlessExpectedDpsGrowth: 2.09,
 };
 
 export const LEVEL_THEMES: LevelTheme[] = [

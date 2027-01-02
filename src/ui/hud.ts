@@ -413,13 +413,16 @@ export class Hud {
       approach: '逼近',
       windup: '预警!',
       active: '冲撞/连发',
-      recover: '硬直',
+      recover: '恢复',
     };
     const b0 = world.bosses[0];
+    const bossStateLabel = (b: World['bosses'][number]) =>
+      b.state === 'recover' ? (b.hasActed ? '虚弱!' : '准备中') : (stateMap[b.state] ?? b.state);
+    const anyExposed = world.bosses.some((b) => b.state === 'recover' && b.hasActed);
     this.bossEl.textContent = b0
       ? world.bosses.length >= 2
-        ? `双 Boss · ${Math.ceil(bossHp)}`
-        : `${stateMap[b0.state] ?? b0.state} / ${Math.ceil(bossHp)}`
+        ? `${anyExposed ? '双 Boss·虚弱窗口' : '双 Boss'} · ${Math.ceil(bossHp)}`
+        : `${bossStateLabel(b0)} / ${Math.ceil(bossHp)}`
       : '已清空';
 
     if (this.detailsOpen) {

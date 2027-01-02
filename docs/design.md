@@ -68,13 +68,15 @@ v0.3.0 针对试玩反馈解决「关卡只是数值乘常数所以玩法完全�
 
 ## 6. 五类 Boss、双 Boss 同屏、互斥令牌与狂暴增援
 
-`BossState` 新增 `kind` 与 `phaseCount`，FSM 状态为 `approach | windup | active | recover`（带 `initialDelay` 的延迟 Boss 初始置于 `recover` 态以 `timer = initialDelay` 倒计时休眠，但**一触发段 Boss 生成即全部 push 进 `world.bosses`**——延迟期也可被箭射中，且第一只先死时 `world.bosses` 非空不会误判段完成）。同屏最多 **2 只 Boss**。
+`BossState` 带 `kind`、`phaseCount` 与 `hasActed`（初始 `false`，每次完成 `windup` 进入 `recover` 或 `active` 时置 `true`），FSM 状态为 `approach | windup | active | recover`（带 `initialDelay` 的延迟 Boss 初始置于 `recover` 态以 `timer = initialDelay` 倒计时休眠，`hasActed=false` 故**不算虚弱**；一触发段 Boss 生成即全部 push 进 `world.bosses`——延迟期也可被箭射中，第一只先死时 `world.bosses` 非空不会误判段完成）。同屏最多 **2 只 Boss**。
 
 - **重锤 `hammer`**：`approach` 横纵向向玩家靠拢，进入 `windup` 时锁定 `(lockX = anchorX, lockZ = anchorZ)` 画红圈；`windup` 倒计时结束对圈内每个蓝兵造成 `boss.slamDamage * hammer.slamDamageMul` 真实伤害（高阶兵凭高 HP 可扛）后进 `recover`。`recover` 硬直期横向以 `chaseXSpeed * 1.25` 向 `anchorX` 追身便于输出。
 - **冲撞 `charger`**：进入 `windup` 时锁定纵向车道中心 `lockX`（夹在路缘安全内）与 `lockZ = anchorZ`，显示纵向红道预警；`windup` 后进入 `active` 持续 `activeDuration` 秒，沿 `[lockZ - 1, lockZ - 1 + span]` 以 `speed` 做三角波往返冲撞，`boss.x = lockX`；按相位计数 `floor(elapsedActive / pulseInterval)` 结算冲撞脉冲伤害（大步长不漏脉冲），对横向处于 `|bx - lockX| ≤ width/2` 且纵向接近 Boss 本体的蓝兵扣血。玩家只需横移出红道即可躲开。
-- **灼烧地板 `burn`**：`windup` 后按 `minDist/maxDist` 与 `lockX/lockZ` 窗口撒布 `patchCount` 个火池（当前 3 片、半径与覆盖上限已收紧，重叠点重试避开），随后进入独立较长的 `burn.recover`（出手频率低于其它 Boss）而非公共 `recover`。火池持续 `duration` 秒（缩短），每 `tickInterval` 秒对**本轮所有到点火池并集**覆盖到的蓝兵**只扣一次**灼烧伤害：`maxBlueHp(btier) * burn.hpTickRatio`（按各兵自身最大生命的固定比例慢慢烧血，**不随 `slamDamage` 放大、不一击致命、重叠火池不叠伤**）。火池面积受下调后的 `burn.maxCoverage` 上限保护（单轮持续时间与出手周期接近，旧火池多在下一轮前消散，不再近乎全屏叠火）。
+- **灼烧地板 `burn`（v0.5.0 单块 1/3 火带 + 固定伤害）**：进入 `windup` 瞬间锁定 `lockZ = anchorZ` 并**立即生成一块矩形预警火带**（`halfW/halfD` 矩形危害物，`warmup = windupDuration` 等于当前实际前摇、狂暴缩短前摇时同步缩短，`remaining = warmup + burn.duration`）：道路横向分 `burn.laneCount`（3）等份，用确定性 `world.rng()` 随机选第 `lane ∈ {0,1,2}` 份，`x = minX + (lane+0.5)*laneW`、`halfW = laneW/2`（宽恰为路面 1/3）、`z = lockZ`、`halfD = zoneDepth/2`。`warmup > 0` 期间地面画琥珀色预警框且**不扣血不推进 tickTimer**；`warmup` 归零后点燃（净燃烧 `duration` 秒），每 `tickInterval` 秒对火带内蓝兵扣**固定快照伤害 `h.damage = slamDamage * burn.damageMul`**（**不再按最大生命百分比扣血**——高阶兵凭 HP 上限明显更抗烧，1 阶兵更怕火）。每次生成新火带会先移除场上全部旧 `burn` 危害物，**全场任意时刻最多 1 块火带**（另外 2/3 路面永远无火，也不存在跨轮相位错开叠伤）。随后 Boss 进入独立较长的 `burn.recover` 恢复。手动测试直接置 `windup`（`phaseCount=0`）结束时兜底立即生成无预热火带。
 - **冻结控制 `freeze`**：`windup` 后撒布 `patchCount` 个冰面圆盘（`kind:'freeze'`，受 `freeze.maxCoverage` 上限保护，持续 `duration` 秒）：冰面本身**不直接扣血**，站在冰面上的蓝兵射速乘 `freeze.shootRateMul`、锚点横移乘 `freeze.moveMul`，离开冰面立即恢复。
-- **弹幕落石 `meteor`**：`windup` 后进入 `active` 持续 `activeDuration` 秒，进入 `active` 立即发第 1 波、之后每隔 `interval` 秒发射一波 `perWave` 颗落石（`dueWaves = min(64, 1 + floor(elapsedActive / interval))` 用 `phaseCount` 计数补发，大步长不漏波；默认参数下 `t=0/0.6/1.2/1.8` 共 4 波）：每颗在 `(anchorX ± spreadX/2, lockZ ± spreadZ/2)` 内生成小预警圆盘（`kind:'meteor'`，`radius` 半径），倒计时 `remaining`（初值 `fallTime`）归零时爆炸造成 `boss.slamDamage * meteor.damageMul` 范围伤害并发 `meteorBurst` 粒子事件后移除。
+- **落石 `meteor`（v0.5.0 锁点轰炸 + 整数波数 + 同帧防爆叠）**：`windup` 锁定 `lockX = anchorX`、`lockZ = anchorZ` 后进入 `active`：当 `elapsedActive + 1e-9 >= phaseCount * interval` 且 `phaseCount < waveCount` 时发射对应波（显式整数波数 `waveCount`、每波 `perWave` 颗，消除浮点除法波数误差），`active` 结束后进入独立 `meteor.recover` 而非公共恢复。每颗落石横向围绕 **`boss.lockX`（前摇锁定位置，不再取实时 `anchorX`）** 在 `spreadX` 内散布、纵向围绕 `lockZ` 在 `spreadZ` 内散布——玩家横移离开锁定轰炸区即可躲开整轮。每颗地面预警圆盘外圈固定半径、内圈深红圆盘随 `1 - remaining/fallTime` 放大直至爆炸；倒计时 `fallTime` 归零时对 `radius` 内蓝兵扣快照固定伤害 `slamDamage * meteor.damageMul`，**同一帧到期的多颗重叠落石对同一蓝兵只结算一次最大伤害**，当帧死亡数归属到对应爆炸并发 `meteorBurst` 事件。
+- **虚弱输出窗口（`hasActed` + `recoverDamageMul`）**：Boss 完成前摇出招后的 `recover`（`state === 'recover' && hasActed`）为虚弱期，蓝箭命中时有效伤害乘 `boss.recoverDamageMul`；渲染对虚弱 Boss 身体材质 `emissive` 给金色发光（受击白闪优先），HUD 单 Boss 显示「虚弱!」、双 Boss 有任一只虚弱时显示「双 Boss·虚弱窗口」，初始延迟休眠显示「准备中」。Boss 入场血量还会按 `spawnSegmentBosses` 时刻的 `world.getTheoreticalDps()` 与段 `expectedDps` 做有限幅软校准（见 `balance.md` 5.3）。
+- **组合黑名单与精选连招权重**：生成双 Boss 的第 2 只时走 `pickSecondBossKind`：`!curve.allowSameKindPair` 时同种候选权重置 0；两只均属于 `curve.bossDenialKinds` 且总数超过 `curve.maxDenialBossesPerSegment` 时该区域压制候选权重置 0；其余候选乘 `curve.bossPairWeightMul[bossPairKey(a,b)]`（默认 `'freeze+hammer'` 权重 ×4 等）。普通双 Boss 段、`elite` 段、关底与无尽双 Boss 段统一生效，模拟层 FSM 本身仍支持任意两两组合（互斥令牌不变量对 10 种配对均成立）。
 - **高压互斥令牌（双 Boss 轮流高压出手）**：任意时刻最多 **1 只** Boss 处于 `windup` 或 `active`。`boss.ts` 在 `approach → windup` 转换前检查本帧是否已有其它 Boss 高压中（含本帧前面已转换的 Boss，局部 `busy` 立即置位）；不满足时保持 `approach` 等待。`windup → active` **不再二次检查**（令牌在进入 `windup` 时已锁定），避免与冲撞/落石状态机死锁。
 - **狂暴计时**：Boss 存活超过 `boss.enrageSeconds` 后新一次 `windup` 时长缩短（`windupDuration` 乘 `enrageWindupFactor`），杜绝无限拉锯平局。
 - **持续红兵增援**：每只 Boss 携带各自 `reinforceBudget`（生成器把该段 `reinforceTotal` 按份额精确分摊到各只 Boss 上）与 `reinforceTimer`，每 `reinforceInterval` 秒刷一组近战红兵（默认兵种 `melee` 预算守恒）追击玩家，受 `redSlotCap` 约束。
@@ -82,7 +84,7 @@ v0.3.0 针对试玩反馈解决「关卡只是数值乘常数所以玩法完全�
 
 ## 7. 四类段模板与统一段状态机
 
-`SegmentDef` 定稿字段：`{ kind: SegmentKind; index: number; zStart: number; endZ: number; bossTriggerZ: number; playerHoldZ: number; gates: GateDef[]; pillars: PillarDef[]; mobs: MobGroupDef[]; bosses: BossSpawnDef[]; slamDamage: number }`（不再有旧 `boss` 单对象字段）。
+`SegmentDef` 定稿字段：`{ kind, index, zStart, endZ, bossTriggerZ, playerHoldZ, gates, pillars, mobs, bosses, slamDamage, expectedDps? }`（`expectedDps` 为生成时按曲线写入的参考理论 DPS，供入场软校准使用；手写测试段缺省时不缩放）（不再有旧 `boss` 单对象字段）。
 
 四类段模板（`SegmentKind = 'supply' | 'ambush' | 'boss' | 'elite'`）：
 
@@ -120,7 +122,7 @@ v0.3.0 针对试玩反馈解决「关卡只是数值乘常数所以玩法完全�
 - 布局随机流使用独立 `createRng(hashCombine(seed, salt))`，与 `world.rng` 战斗随机流隔离。
 - 门阵：两列抉择列 `columnsX`（对称 ±值，不在 `x=0` 设免费列），左路 `microChainOffsetX` 微门链与链前低血小柱（第 1 关 `3` 血），另一侧高血柱（第 1 关 `799`）后守非互斥奖励门；所有门 `z` 落在段窗口内，石柱避开 Boss 停线交战区；武器门全部显式写 `projectileKind`（从主题 `weaponKinds` 池抽取）且 `value = curve.weaponGateValue`（恒 `1`）。
 - **兵种预算守恒与 `hpMul` 整除**：非近战兵种（shield/rusher/thrower）先按主题 `redKindWeights` 用 `splitIntegerBudget`（最大余数法）分预算，再各自向下对齐到 `hpMul` 整数倍（`b - (b % hpMul)`），对齐舍去的全部余量加回 `melee`（`hpMul=1`）。因此 `Σ 各组 budget` 精确等于目标 mob 预算、每组 `budget % hpMul === 0`，运行时刷入 `redEquivalent` 精确守恒。每组建一个 `MobGroupDef`（写 `rkind` 与 `budget`），段加载时第 9 参把 `m.rkind` 传给 `spawnRedGroupBudget`。Boss 段的 `escortTotal` 用 `splitBossShares(escortTotal, n)` 整数精确分摊到各只 Boss 的 `escort`，各只 `reinforceBudget` 同理分摊 `reinforceTotal`（双 Boss 每轮合计增援预算守恒）。
-- 第 2 只 Boss 设 `initialDelay = curve.secondBossDelay`，横向位置与第 1 只错开（如 `±3.2`）避免重叠。
+- 第 2 只 Boss 设 `initialDelay = curve.secondBossDelay`，横向位置与第 1 只错开（如 `±3.2`）避免重叠；第 2 只类型经 `pickSecondBossKind` 过滤黑名单并应用精选连招权重。
 
 ### 双模式、种子与无尽规则
 

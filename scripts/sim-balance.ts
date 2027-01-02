@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { LEVEL_CURVE } from '../src/config/levels';
 import { type BotKind, type HeadlessResult, runHeadlessLevel } from '../src/sim/ai';
 import { generateLevelConfig, themeForLevel } from '../src/sim/levelGen';
@@ -43,7 +44,14 @@ const median = (nums: number[]) => {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
 
-console.log('=== 数字门军团 v0.3.1 · 关卡胜率矩阵与无尽生存矩阵仿真 ===');
+const pkgVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  .version as string;
+const percentile = (nums: number[], p: number) => {
+  if (!nums.length) return 0;
+  const sorted = [...nums].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor(p * (sorted.length - 1))))];
+};
+console.log(`=== 数字门军团 v${pkgVersion} · 关卡胜率矩阵与无尽生存矩阵仿真 ===`);
 console.log(
   `每格 ${seedsCount} 个 seed（关卡 1001+i / 无尽 5001+i），关卡限时 ${maxSeconds}s、无尽限时 ${endlessMaxSeconds}s，步长 1/30s\n`,
 );
@@ -93,6 +101,7 @@ for (const level of levels) {
         ', ',
       )} | 段类型: ${[...segKindCounts.entries()].map(([k, v]) => `${k}=${((v / totalSegs) * 100).toFixed(1)}%`).join('/')} | 双Boss段均值 ${(dualSegCount / seedsCount).toFixed(2)}个/关`,
   );
+  const ttkByBot: Record<string, number[]> = {};
   for (const p of policies) {
     const rs: HeadlessResult[] = [];
     for (let i = 0; i < seedsCount; i++) {
@@ -109,6 +118,7 @@ for (const level of levels) {
     globalMaxRed = Math.max(globalMaxRed, maxRed);
     globalNonFinite += nonFinite;
     maxCpu = Math.max(maxCpu, cpuAvg);
+    ttkByBot[p.kind] = rs.flatMap((r) => r.bossTtks);
     console.log(
       `${p.label.padEnd(20, '　')} 胜率 ${winRate.padStart(5)}%` +
         ` | 胜局均时 ${(wins.length ? avg(wins.map((r) => r.timeSeconds)).toFixed(1) : '-').padStart(5)}s` +
@@ -123,6 +133,15 @@ for (const level of levels) {
         ` | 模型峰 ${maxBlue}/${maxRed}` +
         ` | CPU均 ${cpuAvg.toFixed(0)}ms`,
     );
+  }
+  for (const bot of ['casual', 'smart']) {
+    const ttks = ttkByBot[bot] ?? [];
+    if (ttks.length) {
+      const fast = ttks.filter((t) => t < 2.5).length;
+      console.log(
+        `    [${bot} Boss存活TTK] n=${ttks.length} P10=${percentile(ttks, 0.1).toFixed(2)}s 中位=${median(ttks).toFixed(2)}s P90=${percentile(ttks, 0.9).toFixed(2)}s | <2.5s秒杀率 ${((fast / ttks.length) * 100).toFixed(1)}%`,
+      );
+    }
   }
   console.log('');
 }
@@ -158,6 +177,13 @@ for (const p of policies) {
       ` | 打满限时未死 ${caps}` +
       ` | 模型峰 ${maxBlue}/${maxRed}`,
   );
+  const ttks = rs.flatMap((r) => r.bossTtks);
+  if (ttks.length) {
+    const fast = ttks.filter((t) => t < 2.5).length;
+    console.log(
+      `    Boss TTK 中位 ${median(ttks).toFixed(2)}s (P10 ${percentile(ttks, 0.1).toFixed(2)}s / P90 ${percentile(ttks, 0.9).toFixed(2)}s) | <2.5s ${((fast / ttks.length) * 100).toFixed(1)}%`,
+    );
+  }
 }
 
 console.log(

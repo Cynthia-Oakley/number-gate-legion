@@ -41,11 +41,11 @@ export function buildGuideTabs(
   const bk = cfg.bossKinds;
   const wk = cfg.weaponKinds;
   const firePct = pct(wk.fire.splashRatio);
-  const meteorWaves = Math.max(
-    1,
-    Math.floor(bk.meteor.activeDuration / bk.meteor.interval + 1e-6) + 1,
-  );
-  const burnHpPct = pct(bk.burn.hpTickRatio);
+  const meteorWaves = Math.max(0, Math.floor(bk.meteor.waveCount));
+  const burnLanePct = pct(1 / Math.max(1, bk.burn.laneCount));
+  const denialNames = curve.bossDenialKinds
+    .map((k) => (k === 'burn' ? '灼烧' : k === 'meteor' ? '落石' : k === 'freeze' ? '冻结' : k))
+    .join('、');
 
   const tutorial: GuideTab = {
     id: 'tutorial',
@@ -117,14 +117,15 @@ export function buildGuideTabs(
       },
       {
         id: 'tut-boss-rules',
-        title: '打 Boss 通用规则：双 Boss、狂暴与增援',
-        subtitle: '双 Boss 轮流放大招，拖太久会变狂暴',
+        title: '打 Boss 通用规则：双 Boss、虚弱窗口、组合与狂暴',
+        subtitle: '躲招之后抓虚弱输出；组合有黑名单保护，拖太久会狂暴',
         badge: { text: 'Boss', bg: '#b91c1c', shape: 'round' },
         bullets: [
-          '同屏最多 2 只 Boss，带延迟登场的 Boss 也会提前出现在场上（休眠期可被你的箭白嫖伤害），必须全部打死才算清完 Boss 段。',
-          '高压互斥保护：任意时刻最多只有 1 只 Boss 处于前摇预警或大招释放中，不会两个大招同时砸下来，看清楚当前是谁在出手。',
-          `狂暴机制：Boss 存活超过 ${sec(b.enrageSeconds)} 后进入狂暴，后续前摇时间缩短为原来的 ${pct(b.enrageWindupFactor)}，越拖越难躲。`,
-          `持续增援：Boss 每隔约 ${sec(b.reinforceInterval)} 会刷一波近战红兵增援，输出不够会被小兵慢慢磨死，优先保证 DPS。`,
+          `同屏最多 2 只 Boss${curve.allowSameKindPair ? '。' : '，且双 Boss 必为不同类型；'}带延迟登场的第二只 Boss 会先站着「准备」（可被射击但无虚弱加成），必须全部打死才过段。`,
+          `组合黑名单：${denialNames}属于区域压制型技能，同屏最多 ${curve.maxDenialBossesPerSegment} 只，不会出现灼烧+落石这类双 AOE 无解局；「重锤+冻结」「重锤+冲撞」等互补连招则更常成对登场（各自可解、配合有压力）。`,
+          `虚弱窗口：Boss 放完一轮大招后的恢复硬直会全身泛金光、HUD 显示「虚弱!」，此时你的箭伤害为正常的 ${b.recoverDamageMul} 倍！闪开技能后把队伍拉回 Boss 正后方集火是最高效打法。`,
+          `高压互斥与血量校准：任意时刻最多 1 只 Boss 处于前摇或大招期；Boss 入场血量会根据你的当前火力在有限区间内做校准（下限 ${b.hpAdaptMinFactor} 倍、上限 ${b.hpAdaptMaxFactor} 倍），减少「秒蒸发」与「纯刮痧」两极分化，但吃门变强依然明显打得更快。`,
+          `狂暴与增援：Boss 存活超过 ${sec(b.enrageSeconds)} 进入狂暴，前摇缩短为 ${pct(b.enrageWindupFactor)}；每隔约 ${sec(b.reinforceInterval)} 刷一波近战红兵增援，别光顾 Boss 不管小兵。`,
         ],
       },
       {
@@ -332,9 +333,9 @@ export function buildGuideTabs(
         bullets: [
           `预警：前摇 ${sec(b.windup)}（进入前摇瞬间锁定圆心，不再跟随你移动），红色圆圈半径 ${b.slamRadius}。`,
           `伤害：砸地对圆圈内每个蓝兵造成 Boss 当前锤伤的真实伤害（基础锤伤随关卡/段缩放），低级兵通常一击致命，高阶兵可硬扛掉血。`,
-          '硬直：砸完进入恢复硬直（公共恢复约 ' +
+          '虚弱窗口：砸完进入恢复硬直（公共恢复约 ' +
             sec(b.recover) +
-            ' 秒），期间 Boss 会向你的横向位置慢慢追身方便你瞄准。',
+            ` 秒），泛金光期间承伤 ×${b.recoverDamageMul}，是回身集火的最佳窗口。`,
         ],
         tip: '前摇一开始立刻纯左右横移跑出红圈，站在圈外等锤子落地再回身输出——千万不要在圈边来回试探。',
       },
@@ -352,15 +353,15 @@ export function buildGuideTabs(
       },
       {
         id: 'boss-burn',
-        title: '首领 3：灼烧地板 Boss（持续火池 DoT）',
-        subtitle: '熔岩橙红造型 · v0.3.1 已削弱并改为慢烧机制',
+        title: '首领 3：灼烧地板 Boss（单块 1/3 火带）',
+        subtitle: `熔岩橙红造型 · 只占道路 ${burnLanePct}，高阶兵抗烧`,
         badge: { text: '火', bg: '#ea580c', shape: 'round' },
         bullets: [
-          `施放：前摇 ${sec(bk.burn.windup)} 后在玩家附近撒布 ${bk.burn.patchCount} 片橙色火池（半径 ${bk.burn.radius}），随后进入 ${sec(bk.burn.recover)} 的较长恢复间隔（出手频率比其它 Boss 低）。`,
-          `持续与跳伤：火池持续 ${sec(bk.burn.duration)}，每 ${sec(bk.burn.tickInterval)} 烧一次——每跳扣蓝兵「自身最大生命的 ${burnHpPct}」（慢慢烧血，不再按关卡大锤伤害放大、不一跳秒兵）。`,
-          `重叠不叠伤：站在多片重叠火池里同一跳只扣一次血（取并集）；面积覆盖率上限为路面的 ${pct(bk.burn.maxCoverage)}，不会铺满全屏。`,
+          `提前预警：前摇 ${sec(bk.burn.windup)} 一开始就在地面亮起琥珀色预警框——道路横向三等分（每段宽为路面的 ${burnLanePct}）中随机选中一段，给你整个前摇时间走出该段。`,
+          `燃烧范围：预警结束才点燃，只烧这一块宽 1/${bk.burn.laneCount}、纵深 ${bk.burn.zoneDepth} 的矩形火带（净燃烧 ${sec(bk.burn.duration)}），另外两段路面全程无火！新预警会直接替换未熄的旧火，全场最多一块火带，绝不重叠多扣。`,
+          `固定伤害抗烧：点燃后每 ${sec(bk.burn.tickInterval)} 烧一次，每跳扣固定伤害（基础锤伤快照 × ${bk.burn.damageMul}），不再按最大生命百分比扣！1 阶小兵怕火，高阶兵血厚能硬扛多跳。出招后恢复 ${sec(bk.burn.recover)} 进入虚弱窗口（承伤 ×${b.recoverDamageMul}）。`,
         ],
-        tip: '别慌但别赖在火里：火圈不会秒人，给你充足反应时间。把队伍横移出橙色圆盘，每跳只掉约两成多血，拉出后就不再受伤。',
+        tip: '前摇亮起哪段琥珀框就往另外两段横移，框外完全无火。队伍合成出 3 阶以上高阶兵后，偶尔蹭一下火也不会像 1 阶小兵那样快速减员。',
       },
       {
         id: 'boss-freeze',
@@ -368,23 +369,23 @@ export function buildGuideTabs(
         subtitle: '冰蓝白造型 · 不直接扣血的控制型首领',
         badge: { text: '冻', bg: '#38bdf8', shape: 'round' },
         bullets: [
-          `施放：前摇 ${sec(bk.freeze.windup)} 撒布 ${bk.freeze.patchCount} 片冰蓝圆盘，持续 ${sec(bk.freeze.duration)}，冰面总面积受覆盖率上限约束。`,
+          `施放：前摇 ${sec(bk.freeze.windup)} 撒布 ${bk.freeze.patchCount} 片冰蓝圆盘（半径 ${bk.freeze.radius}），持续 ${sec(bk.freeze.duration)}，冰面总面积受覆盖率上限约束。`,
           `效果：冰面本身完全不扣血！站在冰面上的蓝兵射速变为正常的 ${pct(bk.freeze.shootRateMul)}、你的横向移动速度变为 ${pct(bk.freeze.moveMul)}。`,
-          '恢复：一旦离开冰面圆盘，射速与移动速度立刻恢复正常，不需要等倒计时。',
+          '恢复：一旦离开冰面圆盘，射速与移动速度立刻恢复正常。它常和重锤搭档出场：踩冰移速慢时更难跑出红圈，所以落冰瞬间就优先挪到干净地面。',
         ],
-        tip: '冻结期硬站冰里输出会掉很多 DPS：把队伍横移出一小步离开冰盘就能恢复满速射击，冰盘之间有很多干净地面。',
+        tip: '冻结期硬站冰里输出会掉很多 DPS：把队伍横移出一小步离开冰盘就能恢复满速射击；若搭档是重锤，务必给锤圈留出走位余量。',
       },
       {
         id: 'boss-meteor',
-        title: '首领 5：弹幕落石 Boss（多波小预警轰炸）',
-        subtitle: '深灰金配色 · 密集小圈预警',
+        title: '首领 5：落石 Boss（锁定区多波轰炸）',
+        subtitle: '深灰金配色 · 锁定轰炸区，离开原位就能躲',
         badge: { text: '石', bg: '#6b7280', shape: 'triangle' },
         bullets: [
-          `施放：进入技能期连发多波落石——进入后立即发首波，之后每隔 ${sec(bk.meteor.interval)} 一波，技能持续 ${sec(bk.meteor.activeDuration)}（每波 ${bk.meteor.perWave} 颗，当前参数一轮共 ${meteorWaves} 波）。`,
-          `预警与爆炸：每颗落石在地面显示一个小红圈（半径 ${bk.meteor.radius}），倒计时 ${sec(bk.meteor.fallTime)} 后爆炸，对圈内蓝兵造成范围伤害后圆盘消失。`,
-          '分布：落石围绕你当前横向位置附近散布，提前朝同一个方向持续横移就能甩开连续落点。',
+          `施放：前摇 ${sec(bk.meteor.windup)} 锁定你当前位置为轰炸中心，随后连发 ${meteorWaves} 波落石（每隔 ${sec(bk.meteor.interval)} 一波、每波 ${bk.meteor.perWave} 颗，一轮共 ${meteorWaves * bk.meteor.perWave} 颗），随后进入 ${sec(bk.meteor.recover)} 的虚弱恢复。`,
+          `落点不追人：所有落点围绕「前摇锁定时的位置」横向 ±${Number((bk.meteor.spreadX / 2).toFixed(2))}、纵向 ±${Number((bk.meteor.spreadZ / 2).toFixed(2))} 散布——开始轰炸后你横移走开，后续波次仍砸在老地方，不会跟着人跑。`,
+          `预警与伤害：每颗落石红圈倒计时 ${sec(bk.meteor.fallTime)}（内圈深红圆盘涨满外圈即爆炸，半径 ${bk.meteor.radius}），造成锤伤 ×${bk.meteor.damageMul} 的固定伤害；同一帧重叠爆炸只结算一次最大伤害。`,
         ],
-        tip: '不要原地左右小幅抖动！找准一个干净方向一口气走出去，落点圈小且散，很好找空隙。',
+        tip: '前摇结束锁定位置后就朝干净方向果断横移出红圈群，不要原地左右小幅抖动；等这轮石头落完再回身吃它的虚弱输出窗口。',
       },
     ],
   };

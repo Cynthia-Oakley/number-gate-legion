@@ -65,8 +65,10 @@ export class GameRenderer {
   private readonly warningCircles: THREE.Group[] = [];
   private readonly chargeLanes: THREE.Mesh[] = [];
   private readonly burnHazardMesh: THREE.InstancedMesh;
+  private readonly burnWarnMesh: THREE.InstancedMesh;
   private readonly freezeHazardMesh: THREE.InstancedMesh;
   private readonly meteorHazardMesh: THREE.InstancedMesh;
+  private readonly meteorInnerMesh: THREE.InstancedMesh;
   private readonly bridgeMesh: THREE.Mesh;
   private readonly curbMeshes: THREE.Mesh[] = [];
   private readonly seamMeshes: THREE.Mesh[] = [];
@@ -297,8 +299,10 @@ export class GameRenderer {
       this.chargeLanes.push(lane);
     }
 
-    const mkHazardPool = (color: number, opacity: number) => {
-      const geo = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
+    const mkHazardPool = (color: number, opacity: number, rect = false) => {
+      const geo = rect
+        ? new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
+        : new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
       const mesh = new THREE.InstancedMesh(
         geo,
         new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }),
@@ -310,9 +314,11 @@ export class GameRenderer {
       this.scene.add(mesh);
       return mesh;
     };
-    this.burnHazardMesh = mkHazardPool(0xff6a1a, 0.42);
+    this.burnHazardMesh = mkHazardPool(0xff5a1f, 0.48, true);
+    this.burnWarnMesh = mkHazardPool(0xffb020, 0.3, true);
     this.freezeHazardMesh = mkHazardPool(0x6ad8ff, 0.48);
-    this.meteorHazardMesh = mkHazardPool(0xe63232, 0.32);
+    this.meteorHazardMesh = mkHazardPool(0xe63232, 0.22);
+    this.meteorInnerMesh = mkHazardPool(0xff2020, 0.55);
 
     window.addEventListener('resize', this.resize);
     this.resize();
@@ -590,7 +596,10 @@ export class GameRenderer {
       if (b.hp < entry.lastHp - 0.01) entry.flash = 0.06;
       entry.lastHp = b.hp;
       entry.flash = Math.max(0, entry.flash - dt);
-      for (const m of rig.bodyMaterials) m.emissive.setHex(entry.flash > 0 ? 0x555555 : 0x000000);
+      const isExposed = b.state === 'recover' && b.hasActed;
+      for (const m of rig.bodyMaterials) {
+        m.emissive.setHex(entry.flash > 0 ? 0x555555 : isExposed ? 0x8a6414 : 0x000000);
+      }
 
       let targetRot = -0.4;
       if (b.state === 'windup') {
@@ -623,30 +632,61 @@ export class GameRenderer {
 
   private syncHazardsAndLanes(world: World): void {
     let burnCount = 0;
+    let burnWarnCount = 0;
     let freezeCount = 0;
     let meteorCount = 0;
+    let meteorInnerCount = 0;
+    const warnMat = this.burnWarnMesh.material as THREE.MeshBasicMaterial;
+    warnMat.opacity = 0.24 + 0.14 * Math.sin(this.elapsed * 26);
+    const fallTime = world.config.bossKinds.meteor.fallTime;
+
     for (const h of world.hazards) {
-      this.dummy.position.set(h.x, 0.03, h.z);
-      this.dummy.rotation.set(0, 0, 0);
-      this.dummy.scale.set(h.radius, 1, h.radius);
-      this.dummy.updateMatrix();
       if (h.kind === 'burn') {
-        if (burnCount < this.burnHazardMesh.instanceMatrix.count)
+        const hw = h.halfW ?? h.radius;
+        const hd = h.halfD ?? h.radius;
+        this.dummy.position.set(h.x, 0.032, h.z);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.set(hw * 2, 1, hd * 2);
+        this.dummy.updateMatrix();
+        if ((h.warmup ?? 0) > 0) {
+          if (burnWarnCount < this.burnWarnMesh.instanceMatrix.count)
+            this.burnWarnMesh.setMatrixAt(burnWarnCount++, this.dummy.matrix);
+        } else if (burnCount < this.burnHazardMesh.instanceMatrix.count) {
           this.burnHazardMesh.setMatrixAt(burnCount++, this.dummy.matrix);
+        }
       } else if (h.kind === 'freeze') {
+        this.dummy.position.set(h.x, 0.03, h.z);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.set(h.radius, 1, h.radius);
+        this.dummy.updateMatrix();
         if (freezeCount < this.freezeHazardMesh.instanceMatrix.count)
           this.freezeHazardMesh.setMatrixAt(freezeCount++, this.dummy.matrix);
       } else {
+        this.dummy.position.set(h.x, 0.03, h.z);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.set(h.radius, 1, h.radius);
+        this.dummy.updateMatrix();
         if (meteorCount < this.meteorHazardMesh.instanceMatrix.count)
           this.meteorHazardMesh.setMatrixAt(meteorCount++, this.dummy.matrix);
+
+        const progress = Math.min(1, Math.max(0.06, 1 - h.remaining / Math.max(0.05, fallTime)));
+        this.dummy.position.set(h.x, 0.042, h.z);
+        this.dummy.scale.set(h.radius * progress, 1, h.radius * progress);
+        this.dummy.updateMatrix();
+        if (meteorInnerCount < this.meteorInnerMesh.instanceMatrix.count)
+          this.meteorInnerMesh.setMatrixAt(meteorInnerCount++, this.dummy.matrix);
       }
     }
     this.burnHazardMesh.count = burnCount;
+    this.burnWarnMesh.count = burnWarnCount;
     this.freezeHazardMesh.count = freezeCount;
     this.meteorHazardMesh.count = meteorCount;
+    this.meteorInnerMesh.count = meteorInnerCount;
     this.burnHazardMesh.instanceMatrix.needsUpdate = true;
+    this.burnWarnMesh.instanceMatrix.needsUpdate = true;
     this.freezeHazardMesh.instanceMatrix.needsUpdate = true;
     this.meteorHazardMesh.instanceMatrix.needsUpdate = true;
+    this.meteorInnerMesh.instanceMatrix.needsUpdate = true;
 
     const cc = world.config.bossKinds.charger;
     const zSpan = cc.span + cc.backPad + cc.frontPad + 1;
@@ -874,8 +914,10 @@ export class GameRenderer {
     for (const cg of this.warningCircles) cg.visible = false;
     for (const lane of this.chargeLanes) lane.visible = false;
     this.burnHazardMesh.count = 0;
+    this.burnWarnMesh.count = 0;
     this.freezeHazardMesh.count = 0;
     this.meteorHazardMesh.count = 0;
+    this.meteorInnerMesh.count = 0;
     for (const m of this.redMeshes) m.count = 0;
     this.enemyShotMesh.count = 0;
     for (const r of this.rings) {

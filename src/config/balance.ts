@@ -93,6 +93,10 @@ export interface BalanceConfig {
     reinforceInterval: number;
     reinforceCols: number;
     reinforceSpacing: number;
+    recoverDamageMul: number;
+    hpAdaptAlpha: number;
+    hpAdaptMinFactor: number;
+    hpAdaptMaxFactor: number;
   };
   bossKinds: {
     hammer: { slamDamageMul: number };
@@ -110,14 +114,12 @@ export interface BalanceConfig {
     burn: {
       windup: number;
       recover: number;
-      patchCount: number;
-      radius: number;
+      laneCount: number;
+      zoneDepth: number;
       duration: number;
       tickInterval: number;
-      hpTickRatio: number;
+      damageMul: number;
       maxCoverage: number;
-      minDist: number;
-      maxDist: number;
       windowDepth: number;
     };
     freeze: {
@@ -126,6 +128,8 @@ export interface BalanceConfig {
       radius: number;
       duration: number;
       maxCoverage: number;
+      minDist: number;
+      maxDist: number;
       moveMul: number;
       shootRateMul: number;
     };
@@ -133,12 +137,14 @@ export interface BalanceConfig {
       windup: number;
       activeDuration: number;
       interval: number;
+      waveCount: number;
       perWave: number;
       radius: number;
       fallTime: number;
       damageMul: number;
       spreadX: number;
       spreadZ: number;
+      recover: number;
     };
   };
   segment: {
@@ -219,6 +225,10 @@ export const BALANCE: BalanceConfig = {
     reinforceInterval: 3.6,
     reinforceCols: 9,
     reinforceSpacing: 0.8,
+    recoverDamageMul: 1.5,
+    hpAdaptAlpha: 0.6,
+    hpAdaptMinFactor: 0.15,
+    hpAdaptMaxFactor: 10,
   },
   bossKinds: {
     hammer: { slamDamageMul: 1 },
@@ -234,37 +244,39 @@ export const BALANCE: BalanceConfig = {
       damageMul: 0.22,
     },
     burn: {
-      windup: 0.85,
-      recover: 2.6,
-      patchCount: 3,
-      radius: 2.5,
-      duration: 3.5,
-      tickInterval: 0.6,
-      hpTickRatio: 0.24,
+      windup: 1.15,
+      recover: 3.2,
+      laneCount: 3,
+      zoneDepth: 12,
+      duration: 3.2,
+      tickInterval: 0.75,
+      damageMul: 0.2,
       maxCoverage: 0.26,
-      minDist: 3.0,
-      maxDist: 8.5,
       windowDepth: 20,
     },
     freeze: {
       windup: 0.65,
-      patchCount: 5,
+      patchCount: 4,
       radius: 3.4,
       duration: 4.5,
       maxCoverage: 0.45,
+      minDist: 2.6,
+      maxDist: 8.4,
       moveMul: 0.65,
       shootRateMul: 0.35,
     },
     meteor: {
-      windup: 0.45,
-      activeDuration: 1.8,
-      interval: 0.6,
-      perWave: 3,
-      radius: 1.9,
-      fallTime: 1.05,
-      damageMul: 0.32,
-      spreadX: 15,
-      spreadZ: 8,
+      windup: 0.9,
+      activeDuration: 1.2,
+      interval: 0.55,
+      waveCount: 3,
+      perWave: 2,
+      radius: 1.7,
+      fallTime: 1.35,
+      damageMul: 0.28,
+      spreadX: 11,
+      spreadZ: 6,
+      recover: 2.3,
     },
   },
   segment: { intermissionSeconds: 1.0, despawnBehind: 22 },

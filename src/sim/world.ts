@@ -404,6 +404,7 @@ export class World {
       reinforceBudget,
       kind,
       phaseCount: 0,
+      hasActed: false,
     };
     this.bosses.push(boss);
     return boss;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LEVEL_CURVE } from '../src/config/levels';
 import { type BotKind, createBot, dangerCostAtX, runHeadlessLevel } from '../src/sim/ai';
-import { generateLevelConfig } from '../src/sim/levelGen';
+import { bossPairKey, generateLevelConfig } from '../src/sim/levelGen';
 import { World } from '../src/sim/world';
 
 const BOTS: BotKind[] = ['idle', 'random', 'greedy', 'casual', 'smart'];
@@ -215,5 +215,34 @@ describe('数值体系胜率梯度与六主题结构差异（固定种子 CI 基
     expect(smart.avg - random.avg).toBeGreaterThanOrEqual(4);
     expect(Math.min(smart.avg, casual.avg)).toBeGreaterThan(random.avg + 4);
     expect(smart.caps).toBeLessThan(6);
+  });
+
+  it('v0.5.0 Boss 战时长收敛与组合黑名单：smart 击杀时长中位在 4~20s 且秒杀率受控', {
+    timeout: 60000,
+  }, () => {
+    const ttks: number[] = [];
+    let forbiddenPairs = 0;
+    for (let level = 2; level <= 5; level++) {
+      for (let s = 0; s < 6; s++) {
+        const lc = generateLevelConfig(level, 1001 + s, LEVEL_CURVE);
+        for (const seg of lc.segments) {
+          if (seg.bosses.length === 2) {
+            const a = seg.bosses[0].kind;
+            const b = seg.bosses[1].kind;
+            if (bossPairKey(a, b) === bossPairKey('burn', 'meteor') || a === b) forbiddenPairs++;
+          }
+        }
+        const r = runHeadlessLevel({ bot: 'smart', level, seed: 1001 + s, maxSeconds: 200 });
+        ttks.push(...r.bossTtks);
+      }
+    }
+    expect(forbiddenPairs).toBe(0);
+    expect(ttks.length).toBeGreaterThan(30);
+    const sorted = [...ttks].sort((a, b) => a - b);
+    const med = sorted[Math.floor(sorted.length / 2)];
+    const meltRate = ttks.filter((t) => t < 2.5).length / ttks.length;
+    expect(med).toBeGreaterThanOrEqual(4);
+    expect(med).toBeLessThanOrEqual(20);
+    expect(meltRate).toBeLessThan(0.25);
   });
 });
