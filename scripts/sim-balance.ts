@@ -44,7 +44,8 @@ const median = (nums: number[]) => {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
 
-const pkgVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version as string;
+const pkgVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  .version as string;
 const percentile = (nums: number[], p: number) => {
   if (!nums.length) return 0;
   const sorted = [...nums].sort((a, b) => a - b);

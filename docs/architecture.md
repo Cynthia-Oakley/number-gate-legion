@@ -41,8 +41,8 @@
 - **红兵**：`rx/rz/rcool/rhp/rmaxhp/rhomeX/rhomeZ/ractivation`（Float32Array）+ `rtier`（Uint16Array）+ `rkind`（Uint8Array，`RED_KIND` 枚举码）+ `rslow`（Float32Array，寒冰减速剩余秒数）+ `ruid/rengaged/rguard`（Int32/Uint8Array）。`redCount` ≤ `limits.redSlotCap`。
 - **蓝方箭矢**：`ax/az/vx/vz/age/admg`（Float32Array）+ `akind`（Uint8Array 弹种码）+ `atier`（Uint16Array 发射兵阶）+ `apierce`（Uint8Array 剩余穿透次数）。容量 `arrow.maxActive`。
 - **敌方红矛投射物**：`ex/ez/evx/evz/eage/edmg`（Float32Array）+ `enemyShotCount`，容量 `limits.maxEnemyShots`。
-- **Boss 对象池**：`bosses: BossState[]`（字段 `kind: BossKind`、`phaseCount`、位置/HP/`state`/`timer`/`lockX`/`lockZ`/`slamDamage`/`elapsed`/`reinforceTimer`/`reinforceBudget`/`wave`），同屏 ≤2 只由段计划保证。
-- **地面危害**：`hazards: HazardState[]`（`kind: 'burn' | 'freeze' | 'meteor'`、`x/z/radius/remaining/tickTimer/damage/id`）+ `nextHazardId`；上限 `limits.maxHazards`，火/冰面积覆盖率上限由 `addHazard` 保护。
+- **Boss 对象池**：`bosses: BossState[]`（字段 `kind: BossKind`、`phaseCount`、`hasActed`、位置/HP/`state`/`timer`/`lockX`/`lockZ`/`slamDamage`/`elapsed`/`reinforceTimer`/`reinforceBudget`/`wave`），同屏 ≤2 只由段计划保证。
+- **地面危害**：`hazards: HazardState[]`（`kind: 'burn' | 'freeze' | 'meteor'`、`x/z/radius/remaining/tickTimer/damage/id`，可选 `halfW/halfD` 矩形尺寸与 `warmup` 预热秒数）+ `nextHazardId`；上限 `limits.maxHazards`（满上限时非 burn 新增拒绝以保护灼烧火带），面积覆盖率上限由 `addHazard` 保护（矩形面积取 `4*halfW*halfD`）。
 - **TypedArray 预分配与原地压紧**：蓝/红/箭池容量取对应上限 + `POOL_MARGIN`；`compactBlues/dead`、`compactReds`（同步压紧 `rkind`、`rslow` 等全部红兵数组）、`compactArrows`（同步 `akind/atier/apierce`）、`compactEnemyShots` 原地顺序压紧一一对应。
 
 ### 守恒合成模块（`systems/squad.ts`）
@@ -60,8 +60,8 @@
    - `updateArrows`：线段扫掠最早命中（红兵盾减伤/火溅射排主目标/冰写 `rslow`），穿透名额扣减并推出目标背面继续飞；每 tick `arrowHit` 事件最多发 12 条防刷屏；`cleanupDeadBosses` 移除 HP≤0 Boss、`bossesKilled++`、发 `bossDie`；压紧死红/死箭。
    - `updateMelee`：非投矛红兵与蓝兵按 HP 冷却单体互殴。
 4. `updateEnemyShots`：红矛线段同时检测石柱 AABB 与蓝兵圆（石柱优先挡下销毁），命中扣 `edmg` 并记录 `hazardLostPower/Count`，压紧红矛池。
-5. `updateBosses`（仅 `blueCount > 0 && phase === 'playing'`）：`elapsed` 与增援计时；`approach` 逼近并检查**高压互斥令牌**（本帧无其它 Boss 在 `windup/active` 才转 `windup` 并立即置 `highPressureBusy`）→ 五类 Boss `windup`/`active`（冲撞相位脉冲、落石 `dueWaves` 补波）/`recover` 横向追身。
-6. `updateHazards`：火池 `tickTimer` 跳伤、冰面到期清理、落石 `remaining ≤ 0` 爆炸扣血并发 `meteorBurst` 后移除。
+5. `updateBosses`（仅 `blueCount > 0 && phase === 'playing'`）：`elapsed` 与增援计时；`approach` 逼近并检查**高压互斥令牌**（本帧无其它 Boss 在 `windup/active` 才转 `windup` 并立即置 `highPressureBusy`，burn 在此刻生成带 `warmup` 的矩形火带）→ 五类 Boss `windup`/`active`（冲撞相位脉冲、落石按整数 `waveCount` 补波）/`recover` 横向追身；完成 `windup` 时置 `hasActed = true`。
+6. `updateHazards`：火带 `warmup` 倒计时归零后按 `tickTimer` 结算固定伤害 `h.damage`、冰面到期清理、落石 `remaining ≤ 0` 收集为当帧爆炸列表——`applyUnionAreaDamage` 对并集内蓝兵只扣一次最大伤害并按归属发 `meteorBurst` 事件。
 7. `updateSegments`（仅 `phase === 'playing'`）：通过 `world.ensureSegmentPlan(world.currentSegment)` 取段计划，执行 `approach`（Boss 段触发全入列 / 非 Boss 段过 `endZ` 清场进间歇）、`boss`（全灭清场，仅关卡末段判 `victory`，其余进间歇，无尽永不 victory）、`intermission`（只倒数计时切下一段并 `loadSegmentContent`）状态机；非间歇时回收镜头后 `despawnBehind` 之外旧门柱。
 8. `flushTickDamage`：伤害环形缓冲与 `peakEquivalent` 更新。
 9. 若 `blueCount <= 0 && phase === 'playing'`：置 `defeat` 并发一次 `gameOver(false)`（已 victory 不会被覆盖）。
@@ -70,7 +70,7 @@
 
 ## 3. 关卡/无尽生成、`ensureSegmentPlan` 与 `Game` 契约
 
-- `SegmentDef` 统一形状：`{ kind, index, zStart, endZ, bossTriggerZ, playerHoldZ, gates, pillars, mobs, bosses, slamDamage }`。`MobGroupDef` 带可选 `rkind`，`GateDef` 带可选 `projectileKind`（武器门显式写入）。
+- `SegmentDef` 统一形状：`{ kind, index, zStart, endZ, bossTriggerZ, playerHoldZ, gates, pillars, mobs, bosses, slamDamage, expectedDps? }`（Boss 段生成时写入参考 DPS，`spawnSegmentBosses` 用 `adaptBossHp` 按实时理论 DPS 软校准 HP）。`MobGroupDef` 带可选 `rkind`，`GateDef` 带可选 `projectileKind`（武器门显式写入）。
 - `World.ensureSegmentPlan(index: number): SegmentDef | undefined`：
   - `index < 1` 或非有限数返回 `undefined`。
   - `runMode === 'endless'`：当 `this.level.segments.length < index` 时循环调用 `generateEndlessSegment(nextIndex, this.levelSeedValue, this.curve, this.config)` 逐个 `push` 补齐中间所有段（避免跳号空洞，已存在直接复用不重复 push），返回 `segments[index - 1]`。
@@ -93,7 +93,7 @@
 
 - **兵阶与兵种外观**：`blueMesh` 1 个 InstancedMesh；红兵改为 **`redMeshes` 4 个 InstancedMesh**（按 `RED_KIND` 0..3 对应近战/盾/冲锋/投矛独立几何 `createRedSoldierGeometry(kind)`），每帧按 `rkind` 分发矩阵（`tierVisualScale` 缩放）和颜色（兵阶调色板；`rslow > 0` 覆盖冰蓝 `0x7fe8ff`）。
 - **子弹视觉**：`arrowMesh` 逐实例颜色 `projectileColor(kind, tier)` 与随兵阶/弹种缩放；`enemyShotMesh` 画在飞红矛池。
-- **五类 Boss rig 与预警池**：`createBossRig(kind)` 按 `boss.kind` 缓存不同几何/配色 rig（移除时 `disposeTree` 释放）；预警红圈池扩到 8 个；冲撞车道 `chargeLanes` 4 个平面 mesh（`windup` 半透明红、`active` 亮红，闲置 `visible = false`）；3 个地面危害 `InstancedMesh`（burn 橙圆盘、freeze 冰蓝圆盘、meteor 预警圆盘，几何共享、透明不 depthWrite）每帧遍历 `world.hazards` 写矩阵与 count。
+- **五类 Boss rig 与预警池**：`createBossRig(kind)` 按 `boss.kind` 缓存不同几何/配色 rig（移除时 `disposeTree` 释放）；预警红圈池扩到 8 个；冲撞车道 `chargeLanes` 4 个平面 mesh（`windup` 半透明红、`active` 亮红，闲置 `visible = false`）；地面危害 `InstancedMesh`：burn 拆为实心燃烧矩形 `burnHazardMesh` 与脉动琥珀预警矩形 `burnWarnMesh`（`warmup > 0`），freeze 冰蓝圆盘，meteor 外圈固定半径圆盘 `meteorHazardMesh` 加内圈扩散倒计时圆盘 `meteorInnerMesh`（透明不 depthWrite），每帧遍历 `world.hazards` 写矩阵与 count；虚弱 Boss（`recover && hasActed`）材质 `emissive` 给金色发光。
 - **门牌**：文字统一调 `gateLabel(g)`；武器门按 `projectileKind` 选颜色与标签（`弓/烈焰/寒冰/穿透`），CanvasTexture 缓存复用；宽牌按 `weaponHalfWidth / halfWidth` 缩放。
 - **事件粒子**：渲染消费 `frameEvents` 中的 `arrowHit`（按 `kind` 弹种颜色溅点，每 tick 模拟已限流）与 `meteorBurst`（落石爆炸环），只表现不影响逻辑命中。
 - **标签与资源释放**：Boss/石柱标签 Map 按存活增删，双 Boss 标签高度错开；高阶红兵标签固定池；`syncBosses`/`resetVisuals` 清理 boss rig 并把所有新池（`enemyShotMesh`、hazard 盘、`chargeLanes`、预警圈）复位，共享几何与缓存纹理统一在 `dispose()` 释放。

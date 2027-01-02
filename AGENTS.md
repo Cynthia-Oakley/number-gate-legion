@@ -29,7 +29,7 @@
 
 - `src/config/`：所有数值与关卡曲线的唯一真相源（`balance.ts` 战斗与上限参数、`levels.ts` 的 `LEVEL_CURVE` 关卡增长与门池配置；具体关卡由 `src/sim/levelGen.ts` 按曲线生成）。**禁止在系统代码里写死魔法数值**（平衡相关的伤害、半径、速度、冷却、血量一律读配置）。
 - `src/sim/`：纯 TypeScript 确定性模拟层。**严禁 `import 'three'`、严禁访问 `window`/`document`/`localStorage`**，随机数只能用 `src/sim/rng.ts` 中可注入种子的 PRNG（严禁裸调 `Math.random()`）。
-  - 子模块速查：`levelGen.ts`（六主题/四类段关卡与无尽段生成器、预算守恒公式）、`systems/squad.ts`（兵种复合桶守恒合成与预算刷兵）、`systems/combat.ts`（蓝箭四弹种与近战）、`systems/enemyShots.ts`（投矛兵红矛投射物，可被石柱阻挡）、`systems/hazards.ts`（火池/冰面/落石地面区域与覆盖率上限）、`systems/boss.ts`（五类 Boss FSM、双 Boss 高压互斥令牌与增援）、`systems/segments.ts`（四类段状态机与无尽段推进）；`World.ensureSegmentPlan` 负责无尽段计划惰性扩展。无尽随机种子与本地存档只能在 `src/ui/progress.ts` 或 `src/game.ts` 生成后注入。
+  - 子模块速查：`levelGen.ts`（六主题/四类段关卡与无尽段生成器、预算守恒公式、Boss 组合黑名单 `pickSecondBossKind` 与血量软校准 `adaptBossHp`）、`systems/squad.ts`（兵种复合桶守恒合成与预算刷兵）、`systems/combat.ts`（蓝箭四弹种与近战）、`systems/enemyShots.ts`（投矛兵红矛投射物，可被石柱阻挡）、`systems/hazards.ts`（火带矩形/warmup 固定伤害、冰面与落石区域、同帧并集伤害去重与覆盖率上限）、`systems/boss.ts`（五类 Boss FSM、双 Boss 高压互斥令牌、`hasActed` 虚弱标记与增援）、`systems/segments.ts`（四类段状态机与无尽段推进）；`World.ensureSegmentPlan` 负责无尽段计划惰性扩展。无尽随机种子与本地存档只能在 `src/ui/progress.ts` 或 `src/game.ts` 生成后注入。
 - `src/render/`：Three.js 场景与 `InstancedMesh` 渲染、粒子/尸体等纯视觉池（视觉对象不得反向决定逻辑命中结果）。
 - `src/ui/`：DOM 界面与 HUD（`hud.ts` 含四页签图鉴弹窗，`guideData.ts` 为读取配置插值的图鉴/教程文案纯函数，改玩法机制时须同步更新并经 `tests/guide.test.ts` 验证）；`src/audio/`：Web Audio 合成音效；`src/input.ts`：输入归一化。
 - `tests/`：Vitest 测试；`scripts/`：开发辅助脚本（如数值仿真）。
