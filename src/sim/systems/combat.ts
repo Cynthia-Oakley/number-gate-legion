@@ -195,8 +195,12 @@ export function updateArrows(dt: number, world: World): void {
       emitArrowHit(world.ax[a], world.az[a], PROJECTILE_FROM_CODE[kindCode] ?? 'arrow');
     } else if (hitKind === 2) {
       const boss = world.bosses[hitIndex];
-      const actual = Math.min(boss.hp, dmg);
-      boss.hp -= dmg;
+      const effDmg =
+        boss.state === 'recover' && boss.hasActed
+          ? dmg * world.config.boss.recoverDamageMul
+          : dmg;
+      const actual = Math.min(boss.hp, effDmg);
+      boss.hp -= effDmg;
       world.recordDamage(actual);
       world.stats.bossDamage += actual;
       emitArrowHit(world.ax[a], world.az[a], PROJECTILE_FROM_CODE[world.akind[a]] ?? 'arrow');

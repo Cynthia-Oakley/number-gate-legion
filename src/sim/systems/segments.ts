@@ -1,14 +1,19 @@
+import { adaptBossHp } from '../levelGen';
 import type { SegmentDef } from '../types';
 import { RED_KIND } from '../types';
 import type { World } from '../world';
 import { spawnRedGroupBudget } from './squad';
 
 export function spawnSegmentBosses(world: World, seg: SegmentDef): void {
+  const currentDps = world.getTheoreticalDps();
   for (const b of seg.bosses) {
+    const hp = seg.expectedDps
+      ? adaptBossHp(b.hp, currentDps, seg.expectedDps, world.config.boss)
+      : b.hp;
     world.spawnBoss(
       b.x,
       b.z,
-      b.hp,
+      hp,
       seg.index,
       seg.slamDamage,
       b.reinforceBudget,

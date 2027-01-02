@@ -62,6 +62,15 @@ export interface LevelCurveConfig {
   ambushMobMul: number;
   secondBossDelay: number;
   bossKindHpMul: Record<BossKind, number>;
+  bossDenialKinds: BossKind[];
+  maxDenialBossesPerSegment: number;
+  allowSameKindPair: boolean;
+  bossPairWeightMul: Record<string, number>;
+  expectedDpsBase: number;
+  expectedDpsLevelGrowth: number;
+  expectedDpsSegmentGrowth: number;
+  endlessExpectedDpsBase: number;
+  endlessExpectedDpsGrowth: number;
 }
 
 export interface LevelTheme {
@@ -116,11 +125,11 @@ export const LEVEL_CURVE: LevelCurveConfig = {
   eliteBossHpMul: 1.2,
   eliteReinforceMul: 1.2,
   endlessGrowth: 1.25,
-  endlessBossGrowth: 3.0,
-  endlessBossHpRampStartIndex: 3,
+  endlessBossGrowth: 1.85,
+  endlessBossHpRampStartIndex: 1,
   endlessInitialBlue: 24,
   endlessAddGrowth: 1.35,
-  endlessSlamGrowth: 3.2,
+  endlessSlamGrowth: 1.85,
   endlessBaseSingleChance: 0.65,
   endlessSingleChanceDecay: 0.02,
   endlessMinSingleChance: 0.3,
@@ -138,6 +147,15 @@ export const LEVEL_CURVE: LevelCurveConfig = {
   ambushMobMul: 1.25,
   secondBossDelay: 0.7,
   bossKindHpMul: { hammer: 1, charger: 1, burn: 1, freeze: 1, meteor: 1 },
+  bossDenialKinds: ['burn', 'meteor'],
+  maxDenialBossesPerSegment: 1,
+  allowSameKindPair: false,
+  bossPairWeightMul: { 'freeze+hammer': 4, 'charger+freeze': 2.5, 'charger+hammer': 2 },
+  expectedDpsBase: 500,
+  expectedDpsLevelGrowth: 2.4,
+  expectedDpsSegmentGrowth: 1.6,
+  endlessExpectedDpsBase: 600,
+  endlessExpectedDpsGrowth: 1.45,
 };
 
 export const LEVEL_THEMES: LevelTheme[] = [

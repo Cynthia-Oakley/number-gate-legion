@@ -138,6 +138,71 @@ export function bossSpawnHp(
   return Math.max(1, Math.round(baseHp * kindMul * dualMul * eliteMul));
 }
 
+export function bossPairKey(a: BossKind, b: BossKind): string {
+  return [a, b].sort().join('+');
+}
+
+export function pickSecondBossKind(
+  first: BossKind,
+  weights: Record<BossKind, number>,
+  curve: LevelCurveConfig,
+  rng: () => number,
+): BossKind {
+  const denialSet = new Set(curve.bossDenialKinds);
+  const candidates = { ...weights };
+  for (const k of Object.keys(candidates) as BossKind[]) {
+    const sameForbidden = !curve.allowSameKindPair && k === first;
+    const denialCount = (denialSet.has(first) ? 1 : 0) + (denialSet.has(k) ? 1 : 0);
+    const overDenial = denialCount > curve.maxDenialBossesPerSegment;
+    if (sameForbidden || overDenial) {
+      candidates[k] = 0;
+    } else {
+      candidates[k] = weights[k] * (curve.bossPairWeightMul[bossPairKey(first, k)] ?? 1);
+    }
+  }
+  const sum = (Object.values(candidates) as number[]).reduce((s, w) => s + Math.max(0, w), 0);
+  if (sum > 0) return pickWeightedKind(candidates, rng);
+  const fallback = (Object.keys(weights) as BossKind[]).find(
+    (k) => k !== first && !denialSet.has(k),
+  );
+  return fallback ?? 'hammer';
+}
+
+export function expectedDpsForSegment(
+  level: number,
+  segment: number,
+  curve: LevelCurveConfig,
+): number {
+  return Math.max(
+    1,
+    curve.expectedDpsBase *
+      curve.expectedDpsLevelGrowth ** (Math.max(1, level) - 1) *
+      curve.expectedDpsSegmentGrowth ** (Math.max(1, segment) - 1),
+  );
+}
+
+export function endlessExpectedDpsForSegment(index: number, curve: LevelCurveConfig): number {
+  return Math.max(
+    1,
+    curve.endlessExpectedDpsBase *
+      curve.endlessExpectedDpsGrowth ** (Math.max(1, index) - 1),
+  );
+}
+
+export function adaptBossHp(
+  baseHp: number,
+  currentDps: number,
+  expectedDps: number,
+  bossCfg: BalanceConfig['boss'],
+): number {
+  if (!Number.isFinite(currentDps) || !(expectedDps > 0) || !Number.isFinite(expectedDps)) {
+    return Math.max(1, Math.round(Number.isFinite(baseHp) ? baseHp : 1));
+  }
+  const rawFactor = (Math.max(0, currentDps) / expectedDps) ** bossCfg.hpAdaptAlpha;
+  const factor = Math.min(bossCfg.hpAdaptMaxFactor, Math.max(bossCfg.hpAdaptMinFactor, rawFactor));
+  return Math.max(1, Math.round(baseHp * factor));
+}
+
 export interface SegmentBuildContext {
   kind: SegmentKind;
   index: number;
@@ -160,6 +225,8 @@ export interface SegmentBuildContext {
   isIntro: boolean;
   finale: 'hammer' | 'boss' | 'elite' | null;
   idSalt: number;
+  level?: number;
+  isEndless?: boolean;
 }
 
 export function buildSegmentContent(ctx: SegmentBuildContext): SegmentDef {
@@ -402,7 +469,7 @@ export function buildSegmentContent(ctx: SegmentBuildContext): SegmentDef {
           secondWeights[k] =
             theme.bossWeights[k] * (picked.includes(k) ? 1 : theme.distinctKindBias);
         }
-        picked.push(pickWeightedKind(secondWeights, rng));
+        picked.push(pickSecondBossKind(picked[0], secondWeights, curve, rng));
       }
     }
     const reinforceTotal = Math.round(ctx.baseReinforce * (isElite ? curve.eliteReinforceMul : 1));
@@ -432,6 +499,9 @@ export function buildSegmentContent(ctx: SegmentBuildContext): SegmentDef {
     mobs,
     bosses,
     slamDamage: Math.max(1, Math.round(ctx.slamDamage)),
+    expectedDps: ctx.isEndless
+      ? endlessExpectedDpsForSegment(index, curve)
+      : expectedDpsForSegment(ctx.level ?? 1, index, curve),
   };
 }
 
@@ -482,6 +552,7 @@ export function generateLevelConfig(
         isIntro: lvl === 1,
         finale,
         idSalt: lvl % 1000,
+        level: lvl,
       }),
     );
   }
@@ -559,5 +630,6 @@ export function generateEndlessSegment(
     isIntro: false,
     finale: null,
     idSalt: 5000 + (idx % 1000),
+    isEndless: true,
   });
 }

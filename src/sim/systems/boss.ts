@@ -91,21 +91,45 @@ function pushOutOfPillars(world: World, boss: BossState): void {
   }
 }
 
-function spawnBurnOrFreezePatches(world: World, boss: BossState): void {
-  const bk = world.config.bossKinds;
-  const isBurn = boss.kind === 'burn';
-  const patchCount = isBurn ? bk.burn.patchCount : bk.freeze.patchCount;
-  const radius = isBurn ? bk.burn.radius : bk.freeze.radius;
+function spawnBurnZone(world: World, boss: BossState, warmupSec: number): void {
+  const bcfg = world.config.bossKinds.burn;
+  for (let i = world.hazards.length - 1; i >= 0; i--) {
+    if (world.hazards[i].kind === 'burn') world.hazards.splice(i, 1);
+  }
   const b = world.level.bounds;
-  let overlapsExisting = false;
+  const laneCount = Math.max(1, Math.floor(bcfg.laneCount));
+  const laneW = (b.maxX - b.minX) / laneCount;
+  const lane = Math.min(laneCount - 1, Math.max(0, Math.floor(world.rng() * laneCount)));
+  const hx = b.minX + (lane + 0.5) * laneW;
+  const halfW = laneW / 2;
+  const halfD = bcfg.zoneDepth / 2;
+
+  addHazard(world, {
+    kind: 'burn',
+    x: hx,
+    z: boss.lockZ,
+    radius: halfW,
+    halfW,
+    halfD,
+    remaining: warmupSec + bcfg.duration,
+    warmup: warmupSec,
+    tickTimer: bcfg.tickInterval,
+    damage: boss.slamDamage * bcfg.damageMul,
+  });
+  boss.phaseCount = 1;
+}
+
+function spawnFreezePatches(world: World, boss: BossState): void {
+  const fc = world.config.bossKinds.freeze;
+  const patchCount = fc.patchCount;
+  const radius = fc.radius;
+  const b = world.level.bounds;
 
   for (let p = 0; p < patchCount; p++) {
     let placed = false;
     for (let att = 0; att < 8 && !placed; att++) {
       const angle = world.rng() * Math.PI * 2;
-      const minD = isBurn ? bk.burn.minDist : 2.6;
-      const maxD = isBurn ? bk.burn.maxDist : 8.4;
-      const dist = minD + world.rng() * (maxD - minD);
+      const dist = fc.minDist + world.rng() * (fc.maxDist - fc.minDist);
       const hx = Math.min(
         Math.max(boss.lockX + Math.cos(angle) * dist, b.minX + radius),
         b.maxX - radius,
@@ -115,9 +139,9 @@ function spawnBurnOrFreezePatches(world: World, boss: BossState): void {
         boss.lockZ + 7,
       );
 
-      overlapsExisting = false;
+      let overlapsExisting = false;
       for (const h of world.hazards) {
-        if (h.kind !== boss.kind) continue;
+        if (h.kind !== 'freeze') continue;
         const dx = h.x - hx;
         const dz = h.z - hz;
         const minSep = (h.radius + radius) * 0.6;
@@ -129,12 +153,12 @@ function spawnBurnOrFreezePatches(world: World, boss: BossState): void {
       if (overlapsExisting) continue;
 
       const added = addHazard(world, {
-        kind: isBurn ? 'burn' : 'freeze',
+        kind: 'freeze',
         x: hx,
         z: hz,
         radius,
-        remaining: isBurn ? bk.burn.duration : bk.freeze.duration,
-        tickTimer: isBurn ? bk.burn.tickInterval : 0,
+        remaining: fc.duration,
+        tickTimer: 0,
         damage: 0,
       });
       placed = added !== null;
@@ -149,7 +173,7 @@ function spawnMeteorWave(world: World, boss: BossState): void {
   const b = world.level.bounds;
   for (let i = 0; i < bk.perWave; i++) {
     const hx = Math.min(
-      Math.max(world.anchorX + (world.rng() - 0.5) * bk.spreadX, b.minX + bk.radius),
+      Math.max(boss.lockX + (world.rng() - 0.5) * bk.spreadX, b.minX + bk.radius),
       b.maxX - bk.radius,
     );
     const hz = boss.lockZ + (world.rng() - 0.5) * bk.spreadZ;
@@ -213,8 +237,9 @@ export function updateBosses(dt: number, world: World): void {
       pushOutOfPillars(world, boss);
 
       if (!highPressureBusy && Math.abs(boss.z - world.anchorZ) <= bcfg.bossTriggerDist) {
+        const windupSec = windupDuration(world, boss);
         boss.state = 'windup';
-        boss.timer = windupDuration(world, boss);
+        boss.timer = windupSec;
         if (boss.kind === 'charger') {
           boss.lockX = Math.min(
             Math.max(world.anchorX, bounds.minX + bk.charger.width / 2 + 0.5),
@@ -225,11 +250,13 @@ export function updateBosses(dt: number, world: World): void {
         }
         boss.lockZ = world.anchorZ;
         boss.phaseCount = 0;
+        if (boss.kind === 'burn') spawnBurnZone(world, boss, windupSec);
         highPressureBusy = true;
       }
     } else if (boss.state === 'windup') {
       boss.timer -= dt;
       if (boss.timer <= 0) {
+        boss.hasActed = true;
         if (boss.kind === 'hammer') {
           const dmg = boss.slamDamage * bk.hammer.slamDamageMul;
           const killed = applyCircleDamage(
@@ -250,7 +277,8 @@ export function updateBosses(dt: number, world: World): void {
           boss.state = 'recover';
           boss.timer = bcfg.recover;
         } else if (boss.kind === 'burn' || boss.kind === 'freeze') {
-          spawnBurnOrFreezePatches(world, boss);
+          if (boss.kind === 'burn' && boss.phaseCount === 0) spawnBurnZone(world, boss, 0);
+          if (boss.kind === 'freeze') spawnFreezePatches(world, boss);
           boss.state = 'recover';
           boss.timer = boss.kind === 'burn' ? bk.burn.recover : bcfg.recover;
         } else {
@@ -297,17 +325,17 @@ export function updateBosses(dt: number, world: World): void {
       } else if (boss.kind === 'meteor') {
         boss.timer -= dt;
         const elapsedActive = Math.max(0, bk.meteor.activeDuration - boss.timer);
-        const dueWaves = Math.min(
-          64,
-          1 + Math.floor(elapsedActive / Math.max(0.05, bk.meteor.interval)),
-        );
-        while (boss.phaseCount < dueWaves) {
+        const interval = Math.max(0.05, bk.meteor.interval);
+        while (
+          boss.phaseCount < Math.max(0, Math.floor(bk.meteor.waveCount)) &&
+          elapsedActive + 1e-9 >= boss.phaseCount * interval
+        ) {
           spawnMeteorWave(world, boss);
           boss.phaseCount++;
         }
         if (boss.timer <= 0) {
           boss.state = 'recover';
-          boss.timer = bcfg.recover;
+          boss.timer = bk.meteor.recover;
           boss.phaseCount = 0;
         }
       } else {

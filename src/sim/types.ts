@@ -67,6 +67,7 @@ export interface SegmentDef {
   mobs: MobGroupDef[];
   bosses: BossSpawnDef[];
   slamDamage: number;
+  expectedDps?: number;
 }
 
 export interface LevelConfig {
@@ -105,6 +106,7 @@ export interface BossState {
   reinforceBudget: number;
   kind: BossKind;
   phaseCount: number;
+  hasActed: boolean;
 }
 
 export interface HazardState {
@@ -116,6 +118,9 @@ export interface HazardState {
   remaining: number;
   tickTimer: number;
   damage: number;
+  halfW?: number;
+  halfD?: number;
+  warmup?: number;
 }
 
 export interface InputCommand {
