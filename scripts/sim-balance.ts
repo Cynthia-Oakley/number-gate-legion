@@ -131,7 +131,7 @@ for (const level of levels) {
           .toFixed(0)
           .padStart(8)}` +
         ` | 模型峰 ${maxBlue}/${maxRed}` +
-        ` | CPU均 ${cpuAvg.toFixed(0)}ms`,
+        ` | 天赋均 ${avg(rs.map((r) => r.talentPicks)).toFixed(1)} | CPU均 ${cpuAvg.toFixed(0)}ms`,
     );
   }
   for (const bot of ['casual', 'smart']) {

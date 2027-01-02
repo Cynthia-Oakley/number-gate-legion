@@ -3,6 +3,7 @@ import { hash01 } from '../rng';
 import type { InputCommand, PillarState } from '../types';
 import type { World } from '../world';
 import { isPointInHazard } from './hazards';
+import { iceMoveFactor } from './talents';
 
 const slotOX = new Float32Array(2000);
 const slotOZ = new Float32Array(2000);
@@ -77,7 +78,10 @@ function steerTargetAroundPillars(
 export function updateMovement(dt: number, input: InputCommand, world: World): void {
   const frozen = isPointInHazard(world, world.anchorX, world.anchorZ, 'freeze');
   const maxStep =
-    world.config.controls.moveSpeed * dt * (frozen ? world.config.bossKinds.freeze.moveMul : 1);
+    world.config.controls.moveSpeed *
+    dt *
+    world.mods.moveSpeedMul *
+    (frozen ? iceMoveFactor(world) : 1);
   let dx = Number.isFinite(input.dx) ? input.dx : 0;
   dx = Math.max(-maxStep, Math.min(maxStep, dx));
 

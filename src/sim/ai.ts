@@ -37,9 +37,72 @@ export interface HeadlessResult {
   maxRedModelsSeen: number;
   cpuMs: number;
   bossTtks: number[];
+  talentPicks: number;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+
+const TALENT_BOT_SCORE: Record<string, number> = {
+  shield_wall: 34,
+  shield_pulse: 36,
+  iron_armor: 26,
+  field_medic: 25,
+  attack_speed: 36,
+  move_speed: 18,
+  ice_walker: 16,
+  power_shots: 32,
+  crit_chance: 27,
+  crit_damage: 18,
+  fan_spread: 38,
+  elite_salvo: 32,
+  pierce_aura: 27,
+  chain_bolt: 36,
+  blast_rounds: 34,
+  execute: 26,
+  frenzy: 24,
+  supply: 14,
+};
+
+const SURVIVAL_IDS = new Set([
+  'shield_wall',
+  'shield_pulse',
+  'iron_armor',
+  'field_medic',
+  'supply',
+]);
+
+export function pickBotTalent(world: World, bot: BotKind): string {
+  const choices = world.pendingTalentChoices;
+  if (choices.length === 0) return '';
+  if (bot === 'random' || bot === 'idle') {
+    return choices[Math.min(choices.length - 1, Math.floor(world.rng() * choices.length))];
+  }
+  let survivalTaken = 0;
+  for (const id of SURVIVAL_IDS) survivalTaken += world.talentStacks[id] ?? 0;
+  const defensiveTheme = world.level.themeId === 'frost' || world.level.themeId === 'ember';
+
+  let best = choices[0];
+  let bestScore = -Infinity;
+  for (const id of choices) {
+    let sc = TALENT_BOT_SCORE[id] ?? 15;
+    if (bot === 'greedy') {
+      sc *= SURVIVAL_IDS.has(id) ? 0.35 : 1.25;
+    } else {
+      if (id !== 'shield_wall' && id !== 'supply' && survivalTaken >= 4 && SURVIVAL_IDS.has(id)) {
+        sc *= 0.45;
+      }
+      if (id === 'shield_wall' && (world.talentStacks.shield_wall ?? 0) === 0) sc += 10;
+      if (id === 'shield_pulse' && (world.talentStacks.shield_wall ?? 0) > 0) sc += 16;
+      if (id === 'ice_walker' && defensiveTheme) sc += 18;
+      if (id === 'execute' && world.runMode === 'endless') sc += 6;
+    }
+    if (sc > bestScore) {
+      bestScore = sc;
+      best = id;
+    }
+  }
+  return best;
+}
 
 function hazardCostNear(world: World, x: number, az: number): number {
   const fallTime = world.config.bossKinds.meteor.fallTime;
@@ -366,9 +429,15 @@ export function runHeadlessLevel(options: HeadlessOptions): HeadlessResult {
   let nonFiniteTicks = 0;
   const bossFirstSeen = new Map<number, number>();
   const bossTtks: number[] = [];
+  let talentPicks = 0;
 
   const cpuStart = performance.now();
   for (let i = 0; i < maxTicks && world.phase === 'playing'; i++) {
+    while (world.pendingTalentChoices.length > 0) {
+      const pick = pickBotTalent(world, options.bot);
+      if (!world.chooseTalent(pick)) break;
+      talentPicks++;
+    }
     world.tick(dt, controller(world, dt));
     world.drainEvents();
     const aliveBossIds = new Set<number>();
@@ -415,5 +484,6 @@ export function runHeadlessLevel(options: HeadlessOptions): HeadlessResult {
     maxRedModelsSeen: maxRed,
     cpuMs: +cpuMs.toFixed(1),
     bossTtks,
+    talentPicks,
   };
 }

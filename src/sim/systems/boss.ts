@@ -1,6 +1,7 @@
 import { pushCircleOutOfAabb } from '../geometry';
 import type { BossState } from '../types';
 import type { World } from '../world';
+import { damageBlue } from './blueDamage';
 import { addHazard } from './hazards';
 import { spawnRedGroupBudget } from './squad';
 
@@ -22,7 +23,7 @@ function applyCircleDamage(
     const dx = world.bx[b] - cx;
     const dz = world.bz[b] - cz;
     if (dx * dx + dz * dz <= rSq) {
-      world.bhp[b] -= damage;
+      damageBlue(world, b, damage);
       if (world.bhp[b] <= 0) {
         deadScratch[b] = 1;
         killed++;
@@ -51,7 +52,7 @@ function applyChargePulse(world: World, boss: BossState): void {
   let killed = 0;
   for (let b = 0; b < world.blueCount; b++) {
     if (Math.abs(world.bx[b] - boss.lockX) <= halfW && Math.abs(world.bz[b] - boss.z) <= halfD) {
-      world.bhp[b] -= dmg;
+      damageBlue(world, b, dmg);
       if (world.bhp[b] <= 0) {
         deadScratch[b] = 1;
         killed++;

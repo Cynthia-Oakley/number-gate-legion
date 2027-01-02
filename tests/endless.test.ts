@@ -65,6 +65,7 @@ describe('无尽模式生成规则与惰性扩展', () => {
       for (let i = 0; i < w.blueCount; i++) w.bhp[i] = 1e9;
       for (const b of w.bosses) b.hp = 0;
       w.anchorHoldZ = null;
+      while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
       w.tick(1 / 60, { dx: 0, dz: 0 });
       expect(w.phase).not.toBe('victory');
       if (w.phase !== 'playing') break;
