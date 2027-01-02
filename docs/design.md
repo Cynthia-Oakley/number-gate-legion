@@ -100,9 +100,29 @@ v0.3.0 针对试玩反馈解决「关卡只是数值乘常数所以玩法完全�
 1. `approach`：`anchorHoldZ = null`。
    - `seg.bosses.length > 0` 且 `anchorZ >= seg.bossTriggerZ`：调用 `spawnSegmentBosses` 把 `seg.bosses` **全部入列** `world.bosses` 并生成各自 `escort`（melee 兵种），置 `segmentPhase = 'boss'`、`anchorHoldZ = seg.playerHoldZ` 并夹 `anchorZ`。
    - `seg.bosses.length === 0`（非 Boss 段）且 `anchorZ >= seg.endZ`：调 `world.clearCombatField()`（**同时清空红兵、红矛 `enemyShotCount` 与全部地面 `hazards`**）→ 进入 `intermission`（`segmentTimer = segment.intermissionSeconds`、`anchorHoldZ = null`）。
-2. `boss`：保持 `anchorHoldZ = seg.playerHoldZ` 停线；当 `world.bosses.length === 0`（所有段 Boss 已入列且全部阵亡）→ `clearCombatField()` 清干净；仅当 `world.runMode === 'levels'` 且 `currentSegment >= world.level.segments.length` 且 `blueCount > 0` 判 `victory` 并发 `gameOver(true)`；否则（**含无尽模式任意段**）进入 `intermission`。
+2. `boss`：保持 `anchorHoldZ = seg.playerHoldZ` 停线；当 `world.bosses.length === 0`（所有段 Boss 已入列且全部阵亡）→ `clearCombatField()` 清干净；仅当 `world.runMode === 'levels'` 且 `currentSegment >= world.level.segments.length` 且 `blueCount > 0` 判 `victory` 并发 `gameOver(true)`；否则（**含无尽模式任意段**）进入 `intermission`，**并在蓝兵存活时调用 `offerTalents(world)` 发放三选一天赋选项**。
 3. `intermission`：`anchorHoldZ = null` 继续自动前推，**只按 `segmentTimer -= dt` 倒数、不重复检查 `anchorZ` 过线**（防连跳段）；计时 `<= 0` 时 `currentSegment += 1`，通过 `world.ensureSegmentPlan(currentSegment)` 取/生成下一段计划，`world.loadSegmentContent(next)` 实例化下一段门/柱/`rkind` 红兵组，状态置回 `approach`。
 4. 前后衔接安全间距：所有段长统一 `L = curve.segmentLength = curve.endlessSegmentLength`（参数值见 `levels.ts`），`bossTriggerZ = endZ = zStart + L - curve.bossEngageOffset`。不等式 `endZ + autoAdvanceSpeed * intermissionSeconds + 3 < 下一段 zStart + 12` 由测试锁定，保证整备前推后玩家仍在下一段首道门/柱**后方**，绝不漏刷到背后或连跳。镜头后沿按 `segment.despawnBehind` 回收旧门柱防内存/实例堆积。
+
+## 7.5 局内三选一天赋构筑与护盾/减伤体系（v0.6.0）
+
+### 触发、冻结与选择协议
+- 纯数据字段在 `World`：`talentStacks`（各 id 层数）、`pendingTalentChoices`（待选 id 数组，0 或 `offerCount`（3）个，候选不足时取剩余全部唯一项）、`mods`（由 `computeRunModifiers` 算出的缓存修正器）、`blueShield` 与计时器字段；数值参数 SSOT 在 `src/config/talents.ts` 的 `TALENT_BALANCE` / `TALENT_DEFS`。
+- **模拟层冻结**：`World.tick` 在 `phase !== 'playing'` 或 `pendingTalentChoices.length > 0` 时直接早退返回——世界时间 `time`、移动、战斗、危害物与段计时全部原地冻结，但 `phase` 仍为 `'playing'`。
+- `world.chooseTalent(id)` → `chooseTalentInWorld`：仅当 `id` 在 `pendingTalentChoices` 中才成功（否则返回 false 状态不变）：层数 +1 → 重算 `mods` → 执行选卡即时效果（`field_medic` 全队回满、`shield_wall` 补满盾并置回盾计时满档、`supply` 立即按当前 E 比例 `spawnBlue` 补兵并回血）→ 清空 `pendingTalentChoices` 并发 `talentPicked` 事件。
+- 抽卡 `rollTalentChoices`：候选为满足「未满级 + 前置 `requires` 已持有」的天赋定义；先按稀有度权重 `rarityWeights` 选桶再桶内均匀抽，桶空退全剩余池，取满 `offerCount` 个**互不相同 id**（用 `world.rng` 确定性 PRNG）。候选数 ≤ `offerCount` 时直接返回全部候选（因此全满级只剩 `supply` 时返回单张补给卡）。
+- UI：`game.ts` 主循环每帧调用 `hud.syncTalentPicker(world)`，根据选项签名（id + 目标层数）去重渲染 `.ng-talent-overlay` 卡片（稀有度色边框、稀有度徽章、`[1]` 键位角标、层数进度与 `describeTalent` 效果文案）；卡片真实按钮点击调回调，键盘 `1/2/3`（含小键盘 `Numpad1..3`）经纯函数 `talentIndexFromKeyCode` 映射后走 `game.chooseTalentByIndex`。天赋打开时 `Esc/P` 不切换普通暂停避免多层状态冲突，`R` 可重开并清理弹窗。左上 `syncTalentSideWidgets` 绘制护盾进度条与已拿天赋胶囊（title 悬停显示当前层数描述）。
+
+### 护盾、减伤与生命回复
+- 统一入口 `systems/blueDamage.ts` 的 `damageBlue(world, b, rawDmg)`：`dmg = max(0, rawDmg) * mods.damageTakenMul`；若 `blueShield > 0`，护盾吸收 `min(blueShield, dmg * shieldAbsorbRatio)` 并清零 `shieldNoHitTimer`；剩余 `dmg` 扣到 `bhp[b]`。`boss.ts`（锤击圆、冲撞脉冲）、`hazards.ts`（火带与落石并集）、`enemyShots.ts`（红矛）与 `combat.ts`（近战）全部 6 处蓝兵扣血统一改走该入口。
+- 护盾上限 `effectiveShieldMax = shieldEnabled ? basePoolFlat + blueEquivalent * shieldPoolPerE : 0`；`updateTalents(dt)` 每帧推进 `shieldNoHitTimer`，超过 `regenDelay` 后按 `maxShield * regenFractionPerSec * dt` 回盾（上限截断）。
+- **破盾震波**：`damageBlue` 使 `blueShield` 从 >0 归零的瞬间同步触发 `triggerShieldBreakPulse`（冷却 `cooldown` 秒内不重复触发）：对 `anchor` 半径 `radius` 内红兵扣 `当前段 slamDamage * damageMulPerStack * stacks`、记录伤害与击杀（统一 `compactReds` 压紧、计 `redKilled`、发 `mobDie`），返还 `maxShield * refundRatio` 护盾并发 `shieldPulse` 事件。
+
+### 射击、命中与触发特效接入（`combat.ts`）
+- `updateBlueShooting` 分两遍：第一遍所有蓝兵先走冷却（`bcool` 递减乘 `effectiveAttackSpeed(world) = attackSpeedMul * (1 + frenzyCount * frenzyPerFrenzy)`，在冰面再乘 `iceShootFactor`）并发射**正中主直箭流**（单箭伤害乘 `mods.damageMul`、穿透数为弹种穿透 + `extraPierce`），标记本 tick 已发射模型；第二遍仅对已发射模型补发**精锐齐射**（tier ≥ `minTier` 额外平行箭）与**扇面散射**斜箭（`vx = sin(±j*angleStep)*speed, vz = cos(...)*speed`，伤害乘 `sideDamageRatio`）——池满 `arrow.maxActive` 时主箭永远优先。
+- `movement.ts` 横移 `maxStep` 乘 `mods.moveSpeedMul` 且冰面因子用 `iceMoveFactor`（按 `iceResist` 抵消退速比例）。
+- `updateArrows`：命中红兵/Boss 时先掷暴击（`world.rng() < mods.critChance` 则乘 `critMul`，`arrowHit` 事件带 `crit: true` 与 `value` 实际伤害供渲染金色跳字），并检查斩杀（目标 HP ≤ `maxHp * threshold` 时乘 `1 + damageMulPerStack * stacks`）；命中红兵后按概率触发**连锁闪电**（在目标周围 `radius` 内选最近 `baseTargets + stacks` 个未选红兵顺序链跳扣血，标记 `deadRedScratch` 但不递归触发闪电，逐跳发 `chainLightning` 线段事件）与**爆裂弹头**（半径内其它红兵受溅射并发 `blastBurst`）——红兵死亡统一在 `updateArrows` 末尾 `compactReds(deadRedScratch)` 压紧，与既有火溅射同机制。
+- 战斗狂热在 `updateTalents` 用 `stats.redKilled` 差值追踪（天然覆盖箭杀、近战、溅射、闪电、破盾波所有击杀来源），击杀刷新 `frenzyTimer`，超时清零。
 
 ## 8. 六类关卡主题、兵种预算守恒与双模式规则
 

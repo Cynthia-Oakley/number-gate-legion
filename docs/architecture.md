@@ -23,7 +23,7 @@
 │    ai.ts        五档危险规避机器人、dangerCostAtX、无头仿真封装    │
 │    rng.ts       可注入种子 PRNG；geometry.ts 线段/圆/AABB 相交     │
 │    systems/     movement, gates, combat, enemyShots, boss,        │
-│                 hazards, segments, squad                          │
+│                 hazards, segments, squad, talents, blueDamage     │
 │  src/config/    balance.ts（战斗数值）、levels.ts（LEVEL_CURVE 与  │
 │                 LEVEL_THEMES）                                    │
 └──────────────────────────────────────────────────────────────────┘
@@ -52,6 +52,7 @@
 
 `phase !== 'playing'` 直接返回：
 
+0. 天赋冻结守卫：`pendingTalentChoices.length > 0` 时 `World.tick` 直接早退（世界时间、所有模拟系统全部冻结），由 UI 调用 `world.chooseTalent` 消费后恢复。
 1. `updateMovement`：消费 `input.dx`（限速 `moveSpeed*dt` 与冰面 `moveMul`、夹 `[minX,maxX]`），`anchorZ` 自动前推并受 `anchorHoldZ` 钳制；蓝兵按阵型偏移跟随，**被石柱正挡时经 `steerTargetAroundPillars` 侧向滑出柱宽再追槽位**，并对石柱做个体碰撞推出。
 2. `updateGates`：检测门触发（武器门用 `weaponHalfWidth`），结算 `add`/`mul` 与武器门（`weaponLevel` 增加，`projectileKind !== undefined` 时切 `weaponKind`），同 `groupId` 其余门立即 `alive=false`，发 `gate` 事件。
 3. `updateCombat`：
@@ -62,7 +63,7 @@
 4. `updateEnemyShots`：红矛线段同时检测石柱 AABB 与蓝兵圆（石柱优先挡下销毁），命中扣 `edmg` 并记录 `hazardLostPower/Count`，压紧红矛池。
 5. `updateBosses`（仅 `blueCount > 0 && phase === 'playing'`）：`elapsed` 与增援计时；`approach` 逼近并检查**高压互斥令牌**（本帧无其它 Boss 在 `windup/active` 才转 `windup` 并立即置 `highPressureBusy`，burn 在此刻生成带 `warmup` 的矩形火带）→ 五类 Boss `windup`/`active`（冲撞相位脉冲、落石按整数 `waveCount` 补波）/`recover` 横向追身；完成 `windup` 时置 `hasActed = true`。
 6. `updateHazards`：火带 `warmup` 倒计时归零后按 `tickTimer` 结算固定伤害 `h.damage`、冰面到期清理、落石 `remaining ≤ 0` 收集为当帧爆炸列表——`applyUnionAreaDamage` 对并集内蓝兵只扣一次最大伤害并按归属发 `meteorBurst` 事件。
-7. `updateSegments`（仅 `phase === 'playing'`）：通过 `world.ensureSegmentPlan(world.currentSegment)` 取段计划，执行 `approach`（Boss 段触发全入列 / 非 Boss 段过 `endZ` 清场进间歇）、`boss`（全灭清场，仅关卡末段判 `victory`，其余进间歇，无尽永不 victory）、`intermission`（只倒数计时切下一段并 `loadSegmentContent`）状态机；非间歇时回收镜头后 `despawnBehind` 之外旧门柱。
+6.5 `updateTalents`（护盾回盾与延迟计时、生命回复、破盾冷却、狂热计时与击杀差值叠层）；破盾震波在 `blueDamage.damageBlue` 扣穿护盾瞬间同步结算。随后 7. `updateSegments`（仅 `phase === 'playing'`）：通过 `world.ensureSegmentPlan(world.currentSegment)` 取段计划，执行 `approach`（Boss 段触发全入列 / 非 Boss 段过 `endZ` 清场进间歇）、`boss`（全灭清场，仅关卡末段判 `victory`，其余进间歇并 `offerTalents` 发放三选一，无尽永不 victory）、`intermission`（只倒数计时切下一段并 `loadSegmentContent`）状态机；非间歇时回收镜头后 `despawnBehind` 之外旧门柱。
 8. `flushTickDamage`：伤害环形缓冲与 `peakEquivalent` 更新。
 9. 若 `blueCount <= 0 && phase === 'playing'`：置 `defeat` 并发一次 `gameOver(false)`（已 victory 不会被覆盖）。
 
@@ -95,7 +96,7 @@
 - **子弹视觉**：`arrowMesh` 逐实例颜色 `projectileColor(kind, tier)` 与随兵阶/弹种缩放；`enemyShotMesh` 画在飞红矛池。
 - **五类 Boss rig 与预警池**：`createBossRig(kind)` 按 `boss.kind` 缓存不同几何/配色 rig（移除时 `disposeTree` 释放）；预警红圈池扩到 8 个；冲撞车道 `chargeLanes` 4 个平面 mesh（`windup` 半透明红、`active` 亮红，闲置 `visible = false`）；地面危害 `InstancedMesh`：burn 拆为实心燃烧矩形 `burnHazardMesh` 与脉动琥珀预警矩形 `burnWarnMesh`（`warmup > 0`），freeze 冰蓝圆盘，meteor 外圈固定半径圆盘 `meteorHazardMesh` 加内圈扩散倒计时圆盘 `meteorInnerMesh`（透明不 depthWrite），每帧遍历 `world.hazards` 写矩阵与 count；虚弱 Boss（`recover && hasActed`）材质 `emissive` 给金色发光。
 - **门牌**：文字统一调 `gateLabel(g)`；武器门按 `projectileKind` 选颜色与标签（`弓/烈焰/寒冰/穿透`），CanvasTexture 缓存复用；宽牌按 `weaponHalfWidth / halfWidth` 缩放。
-- **事件粒子**：渲染消费 `frameEvents` 中的 `arrowHit`（按 `kind` 弹种颜色溅点，每 tick 模拟已限流）与 `meteorBurst`（落石爆炸环），只表现不影响逻辑命中。
+- **天赋与触发特效池**：`chainLines` 24 条复用 `THREE.Line` 折线（BufferAttribute 原位写点不重建几何）、`floatSprites` 20 个暴击黄字 Sprite 池（`floatTexCache` 缓存 CanvasTexture 并在 `dispose` 释放）、`shieldBubble` 半透明蓝色圆柱护盾罩跟随方阵并按剩余盾比例调透明度；HUD 侧 `.ng-talent-overlay`（z-index 60）三选一弹窗由 `hud.syncTalentPicker` 按签名去重更新。：渲染消费 `frameEvents` 中的 `arrowHit`（按 `kind` 弹种颜色溅点，每 tick 模拟已限流）与 `meteorBurst`（落石爆炸环），只表现不影响逻辑命中。
 - **标签与资源释放**：Boss/石柱标签 Map 按存活增删，双 Boss 标签高度错开；高阶红兵标签固定池；`syncBosses`/`resetVisuals` 清理 boss rig 并把所有新池（`enemyShotMesh`、hazard 盘、`chargeLanes`、预警圈）复位，共享几何与缓存纹理统一在 `dispose()` 释放。
 - 坐标约定不变：相机朝 `+Z` 看，屏幕左 = 世界 `+X`、屏幕右 = 世界 `-X`。
 
