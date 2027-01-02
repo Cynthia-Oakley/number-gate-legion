@@ -67,6 +67,7 @@ body {
 
 .ng-right-tools {
   position: absolute;
+  z-index: 20;
   top: 14px;
   right: 14px;
   display: flex;
@@ -352,4 +353,237 @@ body {
   padding: 10px 12px;
   border-radius: 10px;
   background: rgba(22, 133, 245, 0.08);
+}
+
+.ng-guide-overlay {
+  z-index: 50;
+  background: rgba(24, 30, 42, 0.48);
+  backdrop-filter: blur(4px);
+  padding: 12px;
+}
+
+.ng-guide-panel {
+  width: min(94vw, 900px);
+  max-height: min(90vh, 800px);
+  background: rgba(252, 250, 244, 0.98);
+  border-radius: 18px;
+  box-shadow: 0 24px 70px rgba(10, 16, 28, 0.35);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(30, 40, 60, 0.12);
+}
+
+.ng-guide-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 16px 20px 10px;
+  gap: 12px;
+}
+
+.ng-guide-title {
+  font-size: 22px;
+  font-weight: 900;
+  color: #1b2330;
+  letter-spacing: 1px;
+}
+
+.ng-guide-subtitle {
+  font-size: 12px;
+  color: #68707d;
+  margin-top: 4px;
+}
+
+.ng-guide-close-x {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(30, 40, 60, 0.18);
+  background: #ffffff;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  color: #333945;
+  flex-shrink: 0;
+}
+
+.ng-guide-close-x:hover {
+  background: #eef3ff;
+}
+
+.ng-guide-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 20px 12px;
+  border-bottom: 1px solid rgba(30, 40, 60, 0.1);
+}
+
+.ng-guide-tab {
+  border: 1px solid rgba(30, 40, 60, 0.18);
+  background: #ffffff;
+  color: #262b34;
+  border-radius: 999px;
+  padding: 7px 18px;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.ng-guide-tab.active {
+  background: #1685f5;
+  border-color: #1685f5;
+  color: #ffffff;
+}
+
+.ng-guide-body {
+  overflow-y: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  padding: 12px 20px 16px;
+  flex: 1;
+  min-height: 0;
+}
+
+.ng-guide-intro {
+  background: rgba(22, 133, 245, 0.09);
+  color: #1e3a5f;
+  border-radius: 10px;
+  padding: 10px 13px;
+  font-size: 13px;
+  line-height: 1.5;
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+
+.ng-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ng-guide-item {
+  background: #ffffff;
+  border: 1px solid rgba(30, 40, 60, 0.1);
+  border-radius: 12px;
+  padding: 12px 13px;
+}
+
+.ng-guide-item-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.ng-guide-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 42px;
+  height: 38px;
+  padding: 0 8px;
+  color: #ffffff;
+  font-weight: 900;
+  font-size: 12px;
+  flex-shrink: 0;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.12);
+}
+
+.ng-guide-item-titlebox {
+  min-width: 0;
+}
+
+.ng-guide-item-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #1b2330;
+  line-height: 1.3;
+}
+
+.ng-guide-item-sub {
+  font-size: 12px;
+  color: #6b7280;
+  margin-top: 3px;
+  line-height: 1.35;
+}
+
+.ng-guide-bullets {
+  margin: 0;
+  padding-left: 17px;
+  font-size: 12.5px;
+  line-height: 1.58;
+  color: #2c3340;
+}
+
+.ng-guide-bullets li {
+  margin: 4px 0;
+}
+
+.ng-guide-tip {
+  margin-top: 9px;
+  background: rgba(22, 133, 245, 0.08);
+  color: #0b53a8;
+  border-radius: 7px;
+  padding: 7px 9px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ng-guide-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 20px 14px;
+  border-top: 1px solid rgba(30, 40, 60, 0.1);
+  background: #faf8f2;
+}
+
+.ng-guide-close-primary {
+  font-size: 15px;
+  padding: 9px 26px;
+  letter-spacing: 1px;
+}
+
+.ng-btn-guide-menu {
+  display: block;
+  margin: 15px auto 0;
+  padding: 10px 22px;
+  font-size: 14px;
+  font-weight: 800;
+  border-radius: 12px;
+  border: 1.5px solid #1685f5;
+  background: #eef6ff;
+  color: #1268c4;
+  cursor: pointer;
+}
+
+.ng-btn-guide-menu:hover {
+  background: #e0efff;
+}
+
+@media (max-width: 720px) {
+  .ng-guide-grid {
+    grid-template-columns: 1fr;
+  }
+  .ng-guide-title {
+    font-size: 19px;
+  }
+  .ng-guide-body {
+    padding: 10px 12px 12px;
+  }
+  .ng-guide-header,
+  .ng-guide-tabs {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+}
+
+.ng-guide-header,
+.ng-guide-tabs,
+.ng-guide-footer {
+  flex-shrink: 0;
 }

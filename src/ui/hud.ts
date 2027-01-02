@@ -1,6 +1,7 @@
 import type { RunMode } from '../sim/types';
 import type { World } from '../sim/world';
 import { formatPower, projectileShortName } from './format';
+import { buildGuideTabs, type GuideTab, type GuideTabId } from './guideData';
 import type { EndlessBest } from './progress';
 
 export interface HudCallbacks {
@@ -13,6 +14,8 @@ export interface HudCallbacks {
   onNextLevel: () => void;
   onBackToMenu: () => void;
   onToggleMute: () => void;
+  onOpenGuide: () => void;
+  onCloseGuide: () => void;
 }
 
 export interface HudExtra {
@@ -52,7 +55,14 @@ export class Hud {
   private readonly endHint: HTMLElement;
   private readonly endNextBtn: HTMLButtonElement;
   private readonly pauseBtn: HTMLButtonElement;
+  private readonly guideBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
+  private readonly guideOverlay: HTMLDivElement;
+  private readonly guideTabBar: HTMLDivElement;
+  private readonly guideBody: HTMLDivElement;
+  private readonly guideTabs: GuideTab[];
+  private readonly guideTabBtns = new Map<GuideTabId, HTMLButtonElement>();
+  private activeGuideTab: GuideTabId = 'tutorial';
   private lastMuted = false;
 
   constructor(parent: HTMLElement, callbacks: HudCallbacks) {
@@ -89,7 +99,12 @@ export class Hud {
     this.muteBtn.addEventListener('click', () => {
       this.callbacks.onToggleMute();
     });
-    btnRow.append(this.pauseBtn, this.muteBtn);
+    this.guideBtn = document.createElement('button');
+    this.guideBtn.className = 'ng-btn-small ng-guide-top-btn';
+    this.guideBtn.textContent = '玩法说明';
+    this.guideBtn.setAttribute('aria-label', '打开图鉴与玩法说明');
+    this.guideBtn.addEventListener('click', () => this.callbacks.onOpenGuide());
+    btnRow.append(this.pauseBtn, this.guideBtn, this.muteBtn);
 
     const panel = document.createElement('div');
     panel.className = 'ng-card ng-balance-panel';
@@ -212,6 +227,13 @@ export class Hud {
     startBtn.textContent = '开始战斗';
     startBtn.addEventListener('click', () => this.callbacks.onStart());
     menuCard.appendChild(startBtn);
+
+    const guideMenuBtn = document.createElement('button');
+    guideMenuBtn.className = 'ng-btn-guide-menu';
+    guideMenuBtn.textContent = '图鉴与新手教程（我方 · 敌方 · 中立 · 技巧）';
+    guideMenuBtn.addEventListener('click', () => this.callbacks.onOpenGuide());
+    menuCard.appendChild(guideMenuBtn);
+
     this.menuOverlay.appendChild(menuCard);
     this.root.appendChild(this.menuOverlay);
 
@@ -279,6 +301,63 @@ export class Hud {
       menuBtn,
     );
     this.root.appendChild(this.endOverlay);
+
+    this.guideTabs = buildGuideTabs();
+    this.guideOverlay = document.createElement('div');
+    this.guideOverlay.className = 'ng-overlay ng-guide-overlay';
+    this.guideOverlay.style.display = 'none';
+    const guidePanel = document.createElement('div');
+    guidePanel.className = 'ng-guide-panel';
+    guidePanel.setAttribute('role', 'dialog');
+    guidePanel.setAttribute('aria-modal', 'true');
+    guidePanel.setAttribute('aria-label', '图鉴与新手教程');
+
+    const header = document.createElement('div');
+    header.className = 'ng-guide-header';
+    const titleWrap = document.createElement('div');
+    const hTitle = document.createElement('div');
+    hTitle.className = 'ng-guide-title';
+    hTitle.textContent = '图鉴与新手教程';
+    const hSub = document.createElement('div');
+    hSub.className = 'ng-guide-subtitle';
+    hSub.textContent = '我方单位 · 敌方单位 · 中立单位 · 实战技巧（数值与当前游戏配置实时同步）';
+    titleWrap.append(hTitle, hSub);
+    const closeX = document.createElement('button');
+    closeX.className = 'ng-guide-close-x';
+    closeX.textContent = '×';
+    closeX.setAttribute('aria-label', '关闭说明');
+    closeX.addEventListener('click', () => this.callbacks.onCloseGuide());
+    header.append(titleWrap, closeX);
+
+    this.guideTabBar = document.createElement('div');
+    this.guideTabBar.className = 'ng-guide-tabs';
+    for (const tab of this.guideTabs) {
+      const btn = document.createElement('button');
+      btn.className = 'ng-guide-tab';
+      btn.dataset.guideTab = tab.id;
+      btn.textContent = tab.label;
+      btn.addEventListener('click', () => this.setGuideTab(tab.id));
+      this.guideTabBtns.set(tab.id, btn);
+      this.guideTabBar.appendChild(btn);
+    }
+
+    this.guideBody = document.createElement('div');
+    this.guideBody.className = 'ng-guide-body';
+
+    const footer = document.createElement('div');
+    footer.className = 'ng-guide-footer';
+    const fHint = document.createElement('span');
+    fHint.className = 'ng-label';
+    fHint.textContent = '按 Esc 或点击右侧按钮关闭（战斗中打开已自动暂停）';
+    const closeMain = document.createElement('button');
+    closeMain.className = 'ng-btn-primary ng-guide-close-primary';
+    closeMain.textContent = '关闭说明';
+    closeMain.addEventListener('click', () => this.callbacks.onCloseGuide());
+    footer.append(fHint, closeMain);
+
+    guidePanel.append(header, this.guideTabBar, this.guideBody, footer);
+    this.guideOverlay.appendChild(guidePanel);
+    this.root.appendChild(this.guideOverlay);
   }
 
   setMutedLabel(muted: boolean): void {
@@ -379,6 +458,79 @@ export class Hud {
         `;
       }
     }
+  }
+
+  setGuideOpen(open: boolean): void {
+    this.guideOverlay.style.display = open ? 'flex' : 'none';
+    if (open) this.renderGuideBody();
+  }
+
+  private setGuideTab(id: GuideTabId): void {
+    this.activeGuideTab = id;
+    this.renderGuideBody();
+    this.guideBody.scrollTop = 0;
+  }
+
+  private renderGuideBody(): void {
+    for (const [id, btn] of this.guideTabBtns) {
+      btn.classList.toggle('active', id === this.activeGuideTab);
+    }
+    const tab = this.guideTabs.find((x) => x.id === this.activeGuideTab) ?? this.guideTabs[0];
+    this.guideBody.textContent = '';
+    if (!tab) return;
+
+    const intro = document.createElement('div');
+    intro.className = 'ng-guide-intro';
+    intro.textContent = tab.intro;
+    const grid = document.createElement('div');
+    grid.className = 'ng-guide-grid';
+
+    for (const entry of tab.entries) {
+      const card = document.createElement('div');
+      card.className = 'ng-guide-item';
+      card.dataset.guideEntry = entry.id;
+
+      const head = document.createElement('div');
+      head.className = 'ng-guide-item-head';
+      const badge = document.createElement('span');
+      badge.className = 'ng-guide-badge';
+      badge.style.background = entry.badge.bg;
+      badge.style.borderRadius = entry.badge.shape === 'round' ? '50%' : '9px';
+      badge.textContent = entry.badge.text;
+      const titleBox = document.createElement('div');
+      titleBox.className = 'ng-guide-item-titlebox';
+      const title = document.createElement('div');
+      title.className = 'ng-guide-item-title';
+      title.textContent = entry.title;
+      titleBox.appendChild(title);
+      if (entry.subtitle) {
+        const sub = document.createElement('div');
+        sub.className = 'ng-guide-item-sub';
+        sub.textContent = entry.subtitle;
+        titleBox.appendChild(sub);
+      }
+      head.append(badge, titleBox);
+
+      const ul = document.createElement('ul');
+      ul.className = 'ng-guide-bullets';
+      for (const b of entry.bullets) {
+        const li = document.createElement('li');
+        li.textContent = b;
+        ul.appendChild(li);
+      }
+
+      card.append(head, ul);
+      if (entry.tip) {
+        const tip = document.createElement('div');
+        tip.className = 'ng-guide-tip';
+        const strong = document.createElement('strong');
+        strong.textContent = '实战要点：';
+        tip.append(strong, document.createTextNode(entry.tip));
+        card.appendChild(tip);
+      }
+      grid.appendChild(card);
+    }
+    this.guideBody.append(intro, grid);
   }
 
   dispose(): void {

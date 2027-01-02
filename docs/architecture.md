@@ -4,10 +4,10 @@
 
 ```
 ┌────────────────────────── Browser / UI ──────────────────────────┐
-│  src/ui/        DOM 菜单（关卡/无尽模式切换、选关、主题预览）、    │
-│                 HUD、暂停、胜负面板、血条/高阶 HP 标签池、         │
+│  src/ui/        DOM 菜单（关卡/无尽模式切换、选关、主题预览、    │
+│                 图鉴教程弹窗）、HUD、暂停、胜负面板、标签池、      │
 │                 大数格式化(format.ts)、进度与无尽纪录/种子         │
-│                 工具(progress.ts)                                │
+│                 进度存档(progress.ts)与图鉴数据(guideData.ts)      │
 │  src/render/    Three.js 场景、相机、多 InstancedMesh 矩阵/颜色、  │
 │                 无限桥面与水墨背景跟随、粒子特效池、预警/车道池、  │
 │                 门牌 CanvasTexture                               │
@@ -84,6 +84,7 @@
   - `startEndlessRun(seed?)` = `startLevel(1, seed ?? generateRunSeed(), 'endless')`。
   - `restart()`：`world.runMode === 'endless'` 或当前 `runMode === 'endless'` 时调 `startEndlessRun()`（换新随机种子），否则 `startLevel(currentLevel, levelSeed(currentLevel), 'levels')`（固定种子复盘）。
   - `nextLevel()`：仅 `runMode === 'levels' && world.runMode === 'levels'` 时切 `currentLevel + 1`。
+  - 图鉴状态：字段 `guideOpen`（配套 `openGuide()`/`closeGuide()`/`isGuideOpen()`，回调 `onOpenGuide`/`onCloseGuide`）。`openGuide` 在 `playing` 时先 `pause()` 再置 `guideOpen = true` 并 `hud.setGuideOpen(true)`；`closeGuide` 只关图鉴清输入，不自动恢复暂停态。`onKeyDown` 顶部检查 `guideOpen`：打开时只响应 `Esc` 关闭并吞掉其它快捷键（含 `R`/`P`）。`startLevel` 开始新局会强制重置 `guideOpen = false` 并关闭弹窗。
   - `selectRunMode(mode)`（菜单回调 `onSelectRunMode`）：更新菜单 `runMode`，菜单态下 `resetPreviewWorld()`（无尽预览用固定演示种子构建无尽预览世界，不消耗最佳纪录）。
   - 纪录持久化：主循环 `mode` 从 `playing` 跳到 `over` 时：关卡胜利更新 `ngl:maxClearedLevel`；无尽失败更新 `endlessBest = nextEndlessBest(...)` 并写 `ngl:endlessBestSegment` / `ngl:endlessBestBossKills`（只在该跳变写一次），`endlessNewRecord` 传给 `Hud.update` 第 6 参 `HudExtra`（`{ runMode, themeName, endlessBest, endlessNewRecord? }`）。
   - `progress.ts` 纯函数：`loadEndlessBest` / `saveEndlessBest` / `nextEndlessBest` / `generateRunSeed(randomValues?)` / `loadMaxCleared` / `saveMaxCleared` / `nextMaxCleared`（全部 try/catch 降级）。
@@ -114,7 +115,7 @@ number-gate-legion/
 │   │   ├── ai.ts            # dangerCostAtX、五档危险规避机器人、runHeadlessLevel
 │   │   └── systems/         # movement, gates, combat, enemyShots, boss, hazards, segments, squad
 │   ├── render/              # GameRenderer, geometryFactory, inkTexture
-│   ├── ui/                  # hud.ts, labels.ts, format.ts, progress.ts, styles.css
+│   ├── ui/                  # hud.ts, guideData.ts（图鉴文案与配置插值）, labels.ts, format.ts, progress.ts, styles.css
 │   ├── audio/sound.ts       # Web Audio 合成音效
 │   ├── input.ts             # 一维横向输入与防 UI 捕获守卫
 │   ├── game.ts              # 主循环、双模式 startLevel/startEndlessRun/restart/纪录
