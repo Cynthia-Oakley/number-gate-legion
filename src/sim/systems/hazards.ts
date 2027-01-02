@@ -1,8 +1,6 @@
 import type { HazardState } from '../types';
 import type { World } from '../world';
 
-const deadScratch = new Uint8Array(4096);
-
 function hazardArea(h: Pick<HazardState, 'radius' | 'halfW' | 'halfD'>): number {
   if (h.halfW !== undefined && h.halfD !== undefined) return 4 * h.halfW * h.halfD;
   return h.radius * h.radius * Math.PI;

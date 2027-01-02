@@ -70,15 +70,47 @@ describe('落石 Boss 削弱：锁定轰炸中心、整数波数、同帧防爆�
     w.spawnBlue(1, 0, 0);
     w.bx[0] = 0;
     w.bz[0] = 0;
-    addHazard(w, { kind: 'meteor', x: 0, z: 0, radius: 2, remaining: 0.01, tickTimer: 0, damage: 1.5 });
-    addHazard(w, { kind: 'meteor', x: 0.3, z: 0, radius: 2, remaining: 0.01, tickTimer: 0, damage: 1.5 });
+    addHazard(w, {
+      kind: 'meteor',
+      x: 0,
+      z: 0,
+      radius: 2,
+      remaining: 0.01,
+      tickTimer: 0,
+      damage: 1.5,
+    });
+    addHazard(w, {
+      kind: 'meteor',
+      x: 0.3,
+      z: 0,
+      radius: 2,
+      remaining: 0.01,
+      tickTimer: 0,
+      damage: 1.5,
+    });
     updateHazards(0.02, w);
     expect(w.blueCount).toBe(1);
     expect(w.bhp[0]).toBeCloseTo(4 - 1.5, 4);
     expect(w.stats.hazardLostCount).toBe(0);
 
-    addHazard(w, { kind: 'meteor', x: 0, z: 0, radius: 2, remaining: 0.01, tickTimer: 0, damage: 5 });
-    addHazard(w, { kind: 'meteor', x: 0.2, z: 0.1, radius: 2, remaining: 0.01, tickTimer: 0, damage: 5 });
+    addHazard(w, {
+      kind: 'meteor',
+      x: 0,
+      z: 0,
+      radius: 2,
+      remaining: 0.01,
+      tickTimer: 0,
+      damage: 5,
+    });
+    addHazard(w, {
+      kind: 'meteor',
+      x: 0.2,
+      z: 0.1,
+      radius: 2,
+      remaining: 0.01,
+      tickTimer: 0,
+      damage: 5,
+    });
     updateHazards(0.02, w);
     expect(w.blueCount).toBe(0);
     expect(w.stats.hazardLostCount).toBe(1);
@@ -101,9 +133,17 @@ describe('落石 Boss 削弱：锁定轰炸中心、整数波数、同帧防爆�
       damage: 2,
     });
     for (let i = 0; i < 5; i++) {
-      addHazard(w, { kind: 'meteor', x: i, z: 0, radius: 1, remaining: 1, tickTimer: 0, damage: 1 });
+      addHazard(w, {
+        kind: 'meteor',
+        x: i,
+        z: 0,
+        radius: 1,
+        remaining: 1,
+        tickTimer: 0,
+        damage: 1,
+      });
     }
-    expect(w.hazards.some((h) => h.id === burnH!.id)).toBe(true);
+    expect(w.hazards.some((h) => h.id === burnH?.id)).toBe(true);
     expect(w.hazards.length).toBeLessThanOrEqual(3);
   });
 });

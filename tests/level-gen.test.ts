@@ -29,11 +29,12 @@ describe('自相似难度公式与关卡计划不变量', () => {
   it('Boss HP/红预算按公共关卡与段因子缩放，而 +N 门面值只随关卡因子缩放不随段叠加膨胀', () => {
     const b11 = bossHpFor(1, 1, LEVEL_CURVE);
     const r11 = redBudgetFor(1, 1, LEVEL_CURVE);
-    const factor = LEVEL_CURVE.levelGrowth ** 4 * LEVEL_CURVE.segmentGrowth ** 2;
+    const factor = LEVEL_CURVE.bossHpLevelGrowth ** 4 * LEVEL_CURVE.bossHpSegmentGrowth ** 2;
+    const redFactor = LEVEL_CURVE.levelGrowth ** 4 * LEVEL_CURVE.segmentGrowth ** 2;
     expect(b11).toBe(Math.round(LEVEL_CURVE.bossHpBase));
     expect(r11).toBe(Math.round(LEVEL_CURVE.redBudgetBase));
     expect(bossHpFor(5, 3, LEVEL_CURVE)).toBe(Math.round(LEVEL_CURVE.bossHpBase * factor));
-    expect(redBudgetFor(5, 3, LEVEL_CURVE)).toBe(Math.round(LEVEL_CURVE.redBudgetBase * factor));
+    expect(redBudgetFor(5, 3, LEVEL_CURVE)).toBe(Math.round(LEVEL_CURVE.redBudgetBase * redFactor));
     expect(gateAddScale(5, 3, LEVEL_CURVE)).toBeCloseTo(LEVEL_CURVE.levelGrowth ** 4, 6);
     expect(gateAddScale(5, 1, LEVEL_CURVE)).toBe(gateAddScale(5, 4, LEVEL_CURVE));
   });

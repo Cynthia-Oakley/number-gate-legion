@@ -53,9 +53,7 @@ describe('Boss 血量有限幅软校准与虚弱输出窗口', () => {
     expect(strongDps).toBeGreaterThan(baseDps);
     spawnSegmentBosses(w, makeSeg(1000, baseDps));
     expect(w.bosses[0].hp).toBeGreaterThan(1000);
-    expect(w.bosses[0].hp).toBeLessThanOrEqual(
-      Math.round(1000 * w.config.boss.hpAdaptMaxFactor),
-    );
+    expect(w.bosses[0].hp).toBeLessThanOrEqual(Math.round(1000 * w.config.boss.hpAdaptMaxFactor));
 
     w.bosses.length = 0;
     spawnSegmentBosses(w, makeSeg(1000)); // 手写测试段未提供 expectedDps -> 保持原血量

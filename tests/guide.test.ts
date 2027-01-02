@@ -94,10 +94,14 @@ describe('内置图鉴与新手教程内容（动态读配置 SSOT）', () => {
     const meteorEntry = t.entries.find((e) => e.id === 'boss-meteor');
     if (!meteorEntry) throw new Error('missing boss-meteor entry');
     const meteorText = JSON.stringify(meteorEntry);
-    expect(meteorText).toContain(`${BALANCE.bossKinds.meteor.waveCount * BALANCE.bossKinds.meteor.perWave} 颗`);
+    expect(meteorText).toContain(
+      `${BALANCE.bossKinds.meteor.waveCount * BALANCE.bossKinds.meteor.perWave} 颗`,
+    );
     expect(meteorText).toContain('落点不追人');
 
-    const bossRules = t.entries.find((e) => e.id === 'tut-boss-rules') ?? pickTab('tutorial').entries.find((e) => e.id === 'tut-boss-rules');
+    const bossRules =
+      t.entries.find((e) => e.id === 'tut-boss-rules') ??
+      pickTab('tutorial').entries.find((e) => e.id === 'tut-boss-rules');
     const rulesText = JSON.stringify(bossRules);
     expect(rulesText).toContain('虚弱');
     expect(rulesText).toContain(`${BALANCE.boss.recoverDamageMul} 倍`);

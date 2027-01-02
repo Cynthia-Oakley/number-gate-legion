@@ -417,7 +417,7 @@ export class Hud {
     };
     const b0 = world.bosses[0];
     const bossStateLabel = (b: World['bosses'][number]) =>
-      b.state === 'recover' ? (b.hasActed ? '虚弱!' : '准备中') : stateMap[b.state] ?? b.state;
+      b.state === 'recover' ? (b.hasActed ? '虚弱!' : '准备中') : (stateMap[b.state] ?? b.state);
     const anyExposed = world.bosses.some((b) => b.state === 'recover' && b.hasActed);
     this.bossEl.textContent = b0
       ? world.bosses.length >= 2

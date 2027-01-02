@@ -57,7 +57,14 @@ export function initialWeaponLevel(level: number, curve: LevelCurveConfig): numb
 }
 
 export function bossHpFor(level: number, segment: number, curve: LevelCurveConfig): number {
-  return Math.max(1, Math.round(curve.bossHpBase * growthFactor(level, segment, curve)));
+  return Math.max(
+    1,
+    Math.round(
+      curve.bossHpBase *
+        curve.bossHpLevelGrowth ** (Math.max(1, level) - 1) *
+        curve.bossHpSegmentGrowth ** (Math.max(1, segment) - 1),
+    ),
+  );
 }
 
 export function redBudgetFor(level: number, segment: number, curve: LevelCurveConfig): number {
@@ -184,8 +191,7 @@ export function expectedDpsForSegment(
 export function endlessExpectedDpsForSegment(index: number, curve: LevelCurveConfig): number {
   return Math.max(
     1,
-    curve.endlessExpectedDpsBase *
-      curve.endlessExpectedDpsGrowth ** (Math.max(1, index) - 1),
+    curve.endlessExpectedDpsBase * curve.endlessExpectedDpsGrowth ** (Math.max(1, index) - 1),
   );
 }
 

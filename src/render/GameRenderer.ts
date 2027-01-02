@@ -669,10 +669,7 @@ export class GameRenderer {
         if (meteorCount < this.meteorHazardMesh.instanceMatrix.count)
           this.meteorHazardMesh.setMatrixAt(meteorCount++, this.dummy.matrix);
 
-        const progress = Math.min(
-          1,
-          Math.max(0.06, 1 - h.remaining / Math.max(0.05, fallTime)),
-        );
+        const progress = Math.min(1, Math.max(0.06, 1 - h.remaining / Math.max(0.05, fallTime)));
         this.dummy.position.set(h.x, 0.042, h.z);
         this.dummy.scale.set(h.radius * progress, 1, h.radius * progress);
         this.dummy.updateMatrix();

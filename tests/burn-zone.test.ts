@@ -7,6 +7,11 @@ import { makeTestConfig, makeTestLevel } from './helpers';
 
 const DT = 1 / 60;
 
+function req<T>(v: T | null | undefined): T {
+  if (v === null || v === undefined) throw new Error('required value missing');
+  return v;
+}
+
 function burnArena(mutate?: Parameters<typeof makeTestConfig>[0]): World {
   const w = new WorldClass(
     makeTestLevel({ initialBlue: 0 }),
@@ -38,7 +43,7 @@ describe('灼烧 Boss：单块 1/3 矩形火带 + 提前预警 + 固定伤害', 
   it('进入前摇瞬间即生成唯一一块矩形火带，宽度恰为道路 1/3，中心落在左/中/右三等分之一', () => {
     const w = burnArena();
     const { bossId } = forceBurnWindup(w);
-    const boss = w.bosses.find((b) => b.id === bossId)!;
+    const boss = req(w.bosses.find((b) => b.id === bossId));
     const bcfg = w.config.bossKinds.burn;
     const burns = w.hazards.filter((h) => h.kind === 'burn');
     expect(burns.length).toBe(1);
@@ -60,13 +65,13 @@ describe('灼烧 Boss：单块 1/3 矩形火带 + 提前预警 + 固定伤害', 
   it('预热期完全不扣血，点燃后每跳扣固定 HP（高阶兵与低阶兵扣绝对值相同），另外 2/3 区域全程无伤', () => {
     const w = burnArena();
     forceBurnWindup(w);
-    const h = w.hazards.find((x) => x.kind === 'burn')!;
+    const h = req(w.hazards.find((x) => x.kind === 'burn'));
     const bcfg = w.config.bossKinds.burn;
     const roadW = w.level.bounds.maxX - w.level.bounds.minX;
     const laneW = roadW / bcfg.laneCount;
-    const safeLane = [0, 1, 2].find(
-      (i) => Math.abs(w.level.bounds.minX + (i + 0.5) * laneW - h.x) > 1,
-    )!;
+    const safeLane = req(
+      [0, 1, 2].find((i) => Math.abs(w.level.bounds.minX + (i + 0.5) * laneW - h.x) > 1),
+    );
 
     w.spawnBlue(3, h.x, h.z);
     const t3In = 0;
@@ -151,7 +156,7 @@ describe('灼烧 Boss：单块 1/3 矩形火带 + 提前预警 + 固定伤害', 
       w.tick(DT, { dx: 0, dz: 0 });
       w.drainEvents();
     }
-    const h1 = w.hazards.find((x) => x.kind === 'burn')!;
+    const h1 = req(w.hazards.find((x) => x.kind === 'burn'));
     expect(h1.damage).toBeCloseTo(50 * w.config.bossKinds.burn.damageMul, 5);
 
     // 直接把 boss 推回 approach 再次触发前摇，旧火带必须被替换而不是叠加
@@ -171,7 +176,7 @@ describe('灼烧 Boss：单块 1/3 矩形火带 + 提前预警 + 固定伤害', 
     const { isPointInHazard, hazardDistance } = await import('../src/sim/systems/hazards');
     const w = burnArena();
     forceBurnWindup(w);
-    const h = w.hazards.find((x) => x.kind === 'burn')!;
+    const h = req(w.hazards.find((x) => x.kind === 'burn'));
     const hw = h.halfW ?? 0;
     const hd = h.halfD ?? 0;
     expect(isPointInHazard(w, h.x + hw * 0.95, h.z + hd * 0.95, 'burn')).toBe(true);

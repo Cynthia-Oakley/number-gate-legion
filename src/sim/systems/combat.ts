@@ -196,9 +196,7 @@ export function updateArrows(dt: number, world: World): void {
     } else if (hitKind === 2) {
       const boss = world.bosses[hitIndex];
       const effDmg =
-        boss.state === 'recover' && boss.hasActed
-          ? dmg * world.config.boss.recoverDamageMul
-          : dmg;
+        boss.state === 'recover' && boss.hasActed ? dmg * world.config.boss.recoverDamageMul : dmg;
       const actual = Math.min(boss.hp, effDmg);
       boss.hp -= effDmg;
       world.recordDamage(actual);

@@ -124,7 +124,7 @@ export function buildGuideTabs(
           `同屏最多 2 只 Boss${curve.allowSameKindPair ? '' : '且双 Boss 必为不同类型'}；带延迟登场的第二只 Boss 会先站着「准备」（可被射击但无虚弱加成），必须全部打死才过段。`,
           `组合黑名单：${denialNames}属于区域压制型技能，同屏最多 ${curve.maxDenialBossesPerSegment} 只，不会出现灼烧+落石这类双 AOE 无解局；「重锤+冻结」「重锤+冲撞」等互补连招则更常成对登场（各自可解、配合有压力）。`,
           `虚弱窗口：Boss 放完一轮大招后的恢复硬直会全身泛金光、HUD 显示「虚弱!」，此时你的箭伤害为正常的 ${b.recoverDamageMul} 倍！闪开技能后把队伍拉回 Boss 正后方集火是最高效打法。`,
-          '高压互斥与血量校准：任意时刻最多 1 只 Boss 处于前摇或大招期；Boss 入场血量会根据你的当前火力在有限区间内做校准（最低 0.7 倍、最高 5 倍参考区间），减少「秒蒸发」与「纯刮痧」两极分化，但吃门变强依然明显打得更快。',
+          `高压互斥与血量校准：任意时刻最多 1 只 Boss 处于前摇或大招期；Boss 入场血量会根据你的当前火力在有限区间内做校准（下限 ${b.hpAdaptMinFactor} 倍、上限 ${b.hpAdaptMaxFactor} 倍），减少「秒蒸发」与「纯刮痧」两极分化，但吃门变强依然明显打得更快。`,
           `狂暴与增援：Boss 存活超过 ${sec(b.enrageSeconds)} 进入狂暴，前摇缩短为 ${pct(b.enrageWindupFactor)}；每隔约 ${sec(b.reinforceInterval)} 刷一波近战红兵增援，别光顾 Boss 不管小兵。`,
         ],
       },

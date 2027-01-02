@@ -6,8 +6,8 @@ import {
   generateLevelConfig,
   pickSecondBossKind,
 } from '../src/sim/levelGen';
-import type { BossKind } from '../src/sim/types';
 import { createRng } from '../src/sim/rng';
+import type { BossKind } from '../src/sim/types';
 
 const DENIAL = new Set<BossKind>(LEVEL_CURVE.bossDenialKinds);
 
