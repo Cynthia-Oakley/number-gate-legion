@@ -1,5 +1,6 @@
 import type { HazardState } from '../types';
 import type { World } from '../world';
+import { damageBlue } from './blueDamage';
 
 function hazardArea(h: Pick<HazardState, 'radius' | 'halfW' | 'halfD'>): number {
   if (h.halfW !== undefined && h.halfD !== undefined) return 4 * h.halfW * h.halfD;
@@ -87,7 +88,7 @@ function applyUnionAreaDamage(world: World, hits: AreaHit[]): number {
         }
       }
       if (!owner || maxDmg <= 0) continue;
-      world.bhp[b] -= maxDmg;
+      damageBlue(world, b, maxDmg);
       if (world.bhp[b] <= 0 && !burnDeadScratch[b]) {
         burnDeadScratch[b] = 1;
         killed++;

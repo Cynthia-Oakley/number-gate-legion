@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../src/config/balance';
 import { LEVEL_CURVE } from '../src/config/levels';
+import { TALENT_BALANCE } from '../src/config/talents';
 import { buildGuideTabs, type GuideTab } from '../src/ui/guideData';
 
 function pickTab(id: string): GuideTab {
@@ -12,8 +13,14 @@ function pickTab(id: string): GuideTab {
 describe('内置图鉴与新手教程内容（动态读配置 SSOT）', () => {
   it('按顺序提供新手教程/我方单位/敌方单位/中立单位四页签且条目完整唯一', () => {
     const tabs = buildGuideTabs();
-    expect(tabs.map((t) => t.id)).toEqual(['tutorial', 'ally', 'enemy', 'neutral']);
-    expect(tabs.map((t) => t.label)).toEqual(['新手教程', '我方单位', '敌方单位', '中立单位']);
+    expect(tabs.map((t) => t.id)).toEqual(['tutorial', 'ally', 'enemy', 'neutral', 'talents']);
+    expect(tabs.map((t) => t.label)).toEqual([
+      '新手教程',
+      '我方单位',
+      '敌方单位',
+      '中立单位',
+      '天赋构筑',
+    ]);
     const ids = new Set<string>();
     for (const t of tabs) {
       expect(t.intro.length).toBeGreaterThan(8);
@@ -144,5 +151,36 @@ describe('内置图鉴与新手教程内容（动态读配置 SSOT）', () => {
     expect(all).toContain('8 颗');
     expect(all).toContain('1.6 倍');
     expect(all).toContain('555');
+  });
+
+  it('天赋构筑页签列出全部 18 张卡与护盾/破盾/攻速规则且数值随配置同步', () => {
+    const t = pickTab('talents');
+    const all = JSON.stringify(t);
+    for (const kw of [
+      '能量护盾',
+      '破盾震波',
+      '精钢铁甲',
+      '战地急救',
+      '急速箭袋',
+      '疾风战靴',
+      '踏冰者',
+      '扇面散射',
+      '精锐齐射',
+      '连锁闪电',
+      '战斗狂热',
+      '军需补给',
+      '65%',
+    ]) {
+      expect(all).toContain(kw);
+    }
+    const cfg = structuredClone(BALANCE);
+    const curve = structuredClone(LEVEL_CURVE);
+    const tb = structuredClone(TALENT_BALANCE);
+    tb.shield.absorbRatio = 0.77;
+    tb.attackSpeed.perStack = 0.33;
+    const customTabs = buildGuideTabs(cfg, curve, tb);
+    const tt = JSON.stringify(customTabs.find((x) => x.id === 'talents'));
+    expect(tt).toContain('77%');
+    expect(tt).toContain('33%');
   });
 });

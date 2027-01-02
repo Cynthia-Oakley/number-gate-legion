@@ -3,6 +3,7 @@ import type { SegmentDef } from '../types';
 import { RED_KIND } from '../types';
 import type { World } from '../world';
 import { spawnRedGroupBudget } from './squad';
+import { offerTalents } from './talents';
 
 export function spawnSegmentBosses(world: World, seg: SegmentDef): void {
   const currentDps = world.getTheoreticalDps();
@@ -77,6 +78,7 @@ export function updateSegments(dt: number, world: World): void {
         world.events.push({ type: 'gameOver', victory: true });
       } else if (world.blueCount > 0) {
         enterIntermission(world);
+        offerTalents(world);
       }
     }
   } else if (world.segmentPhase === 'intermission') {

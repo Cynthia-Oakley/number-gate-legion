@@ -136,7 +136,12 @@ export type SimEvent =
   | { type: 'pillarBreak'; pillarId: number; x: number; z: number }
   | { type: 'slam'; x: number; z: number; radius: number; killed: number }
   | { type: 'meteorBurst'; x: number; z: number; radius: number; killed: number }
-  | { type: 'arrowHit'; x: number; z: number; kind: ProjectileKind }
+  | { type: 'arrowHit'; x: number; z: number; kind: ProjectileKind; crit?: boolean; value?: number }
+  | { type: 'talentOffer' }
+  | { type: 'talentPicked'; id: string }
+  | { type: 'chainLightning'; x1: number; z1: number; x2: number; z2: number }
+  | { type: 'blastBurst'; x: number; z: number; radius: number }
+  | { type: 'shieldPulse'; x: number; z: number; radius: number }
   | { type: 'bossDie'; x: number; z: number }
   | { type: 'segmentStart'; segment: number }
   | { type: 'gameOver'; victory: boolean };

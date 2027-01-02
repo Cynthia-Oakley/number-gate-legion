@@ -1,5 +1,6 @@
 import { segmentAabbT, segmentCircleT } from '../geometry';
 import type { World } from '../world';
+import { damageBlue } from './blueDamage';
 
 const deadShots = new Uint8Array(1024);
 const deadBlues = new Uint8Array(4096);
@@ -75,7 +76,7 @@ export function updateEnemyShots(dt: number, world: World): void {
 
     if (hitBlue >= 0) {
       const dmg = world.edmg[a];
-      world.bhp[hitBlue] -= dmg;
+      damageBlue(world, hitBlue, dmg);
       if (world.bhp[hitBlue] <= 0 && !deadBlues[hitBlue]) {
         deadBlues[hitBlue] = 1;
         lostCount++;

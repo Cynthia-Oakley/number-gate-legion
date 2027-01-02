@@ -1,7 +1,16 @@
 import { BALANCE, type BalanceConfig } from '../config/balance';
 import { LEVEL_CURVE, type LevelCurveConfig } from '../config/levels';
+import {
+  describeTalent,
+  getTalentDef,
+  RARITY_META,
+  TAG_LABEL,
+  TALENT_BALANCE,
+  TALENT_DEFS,
+  type TalentBalanceConfig,
+} from '../config/talents';
 
-export type GuideTabId = 'tutorial' | 'ally' | 'enemy' | 'neutral';
+export type GuideTabId = 'tutorial' | 'ally' | 'enemy' | 'neutral' | 'talents';
 
 export type BadgeShape = 'round' | 'square' | 'triangle' | 'diamond';
 
@@ -33,6 +42,7 @@ const sec = (v: number): string => `${Number(v.toFixed(2))}s`;
 export function buildGuideTabs(
   cfg: BalanceConfig = BALANCE,
   curve: LevelCurveConfig = LEVEL_CURVE,
+  tb: TalentBalanceConfig = TALENT_BALANCE,
 ): GuideTab[] {
   const K = cfg.tier.mergeK;
   const blueCap = cfg.limits.blueSlotCap;
@@ -458,5 +468,71 @@ export function buildGuideTabs(
     ],
   };
 
-  return [tutorial, ally, enemy, neutral];
+  const talents: GuideTab = {
+    id: 'talents',
+    label: '天赋构筑',
+    intro:
+      '每清完一个含 Boss 的段会触发「三选一天赋」，世界冻结等你选。18 张卡覆盖输出暴击、护盾生存、攻速与移速机动、弹幕形态与触发特效，可叠层升级并组合出不同流派。',
+    entries: [
+      {
+        id: 'talent-rules',
+        title: '天赋获取规则：Boss 段奖励三选一',
+        subtitle: '打 Boss 掉构筑机会，选卡时世界完全冻结',
+        badge: { text: '规则', bg: '#7c3aed', shape: 'round' },
+        bullets: [
+          `触发时机：每清完一个含有 Boss 的段（关底最终通关胜利除外）会弹出天赋三选一；关底决战胜利前，每清完一个含 Boss 的段就能拿 1 次（一关通常能拿 2～5 次），无尽模式每清一个 Boss 段都能选。`,
+          `叠层与满级：同名卡可重复选来升级（Lv.1 → Lv.2…），达到该卡最大层数后自动从卡池移除；有前置要求的卡（如「破盾震波」需先拿「能量护盾」）在未满足前置时不会出现。`,
+          '稀有度与操作：卡片分普通（蓝）、稀有（紫）、史诗（金）三档稀有度；弹出时战斗世界完全暂停计时与移动，用鼠标点击卡片或按键盘数字键 1 / 2 / 3 选择，选完立即继续战斗。',
+          '左上角构筑栏：已拿到的天赋会以彩色胶囊显示简称与等级（鼠标悬停看当前等级效果）；有了能量护盾后左上还会出现蓝色护盾条。',
+        ],
+        tip: '别只堆一种属性：纯堆输出遇到高压 Boss 容易被减员，拿 1~2 张生存/护盾或移速卡能大幅提高中后期容错率。',
+      },
+      {
+        id: 'talent-shield-rules',
+        title: '护盾、减伤与回血的结算方式',
+        subtitle: '团队护盾池优先吸收伤害，破盾有联动',
+        badge: { text: '盾', bg: '#0284c7', shape: 'square' },
+        bullets: [
+          `能量护盾：拥有「能量护盾」后生成团队共享护盾池，上限随你的军团总当量 E 成长。蓝兵受到任何伤害时，护盾先承担 ${pct(tb.shield.absorbRatio)}（剩余部分落到兵血），盾空后伤害才全额扣血。`,
+          `自动回盾：护盾最后一次承伤起经过 ${tb.shield.regenDelay}s 未再承盾伤，每秒自动回复最大护盾的 ${pct(tb.shield.regenFractionPerSec)}。战斗世界冻结选卡时不会掉血也不回盾。`,
+          `统一减伤：「精钢铁甲」按乘区上限降低所有来源对蓝兵的伤害（锤击/冲撞/火带/落石/近战/红矛全部生效，减伤上限 ${pct(tb.armor.maxReduction)}），与护盾同时存在时先减伤再由护盾分担。`,
+          '破盾震波联动：护盾被一次伤害打空的瞬间触发范围冲击波炸伤周围红兵并回一口盾（有短冷却防连续刷）。所以护盾流不是怂——破盾本身也是你的武器！',
+        ],
+        tip: '想要坦度选「能量护盾 + 精钢铁甲」，想又肉又能打选「能量护盾 + 破盾震波」，怕丢兵选「战地急救」持续回血。',
+      },
+      ...TALENT_DEFS.map((d) => {
+        const rar = RARITY_META[d.rarity];
+        const refLv = d.maxStacks >= 999 ? 1 : Math.min(d.maxStacks, 3);
+        const bullets = [
+          `1 级效果：${describeTalent(d.id, 1, tb)}`,
+          d.maxStacks >= 999
+            ? '叠加上限：不限次数，任何已选卡满级或候选不足时都可能作为保底出现。'
+            : `${refLv} 层参考：${describeTalent(d.id, refLv, tb)}`,
+        ];
+        if (d.requires) {
+          bullets.push(
+            `前置联动：需要先在本局拿到过「${getTalentDef(d.requires).name}」，否则不会出现在三选一中。`,
+          );
+        }
+        return {
+          id: `talent-${d.id}`,
+          title: `${d.name}（${rar.label}）`,
+          subtitle: `${TAG_LABEL[d.tag]} · 最大层数 ${d.maxStacks >= 999 ? '不限' : `${d.maxStacks} 层`}`,
+          badge: {
+            text: d.short,
+            bg: d.color,
+            shape: (d.rarity === 'epic'
+              ? 'diamond'
+              : d.rarity === 'rare'
+                ? 'square'
+                : 'round') as GuideEntry['badge']['shape'],
+          },
+          bullets,
+          tip: d.tip,
+        };
+      }),
+    ],
+  };
+
+  return [tutorial, ally, enemy, neutral, talents];
 }

@@ -77,6 +77,7 @@ export class SoundSystem {
     if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
     try {
       let shootTotal = 0;
+      let chainSfx = 0;
       for (const ev of events) {
         if (ev.type === 'shoot') shootTotal += ev.count;
         else if (ev.type === 'gate') {
@@ -86,6 +87,26 @@ export class SoundSystem {
           const scale = [523, 587, 659, 784, 880, 1046];
           const f = scale[this.gateCombo];
           this.tone(f, f * 1.12, 0.11, 'triangle', 0.1);
+        } else if (ev.type === 'talentOffer') {
+          for (const [i, f] of [523, 659, 784].entries()) {
+            this.tone(f, f * 1.05, 0.18, 'triangle', 0.11, i * 0.07);
+          }
+        } else if (ev.type === 'talentPicked') {
+          for (const [i, f] of [659, 880, 1175].entries()) {
+            this.tone(f, f, 0.2, 'triangle', 0.1, i * 0.05);
+          }
+        } else if (ev.type === 'shieldPulse') {
+          this.tone(220, 65, 0.34, 'sine', 0.22);
+          this.noise(0.24, 1100, 'bandpass', 0.12);
+        } else if (ev.type === 'blastBurst') {
+          if (chainSfx < 4) this.noise(0.1, 850, 'lowpass', 0.06);
+          chainSfx++;
+        } else if (ev.type === 'chainLightning') {
+          if (chainSfx < 4) {
+            this.tone(1100, 320, 0.06, 'sawtooth', 0.035);
+            this.noise(0.05, 3600, 'highpass', 0.05);
+          }
+          chainSfx++;
         } else if (ev.type === 'pillarBreak') {
           this.noise(0.35, 500, 'lowpass', 0.25);
           this.tone(140, 60, 0.25, 'triangle', 0.15);

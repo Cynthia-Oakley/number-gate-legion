@@ -1,3 +1,5 @@
+import { describeTalent, getTalentDef, RARITY_META, TAG_LABEL } from '../config/talents';
+import { effectiveShieldMax } from '../sim/systems/talents';
 import type { RunMode } from '../sim/types';
 import type { World } from '../sim/world';
 import { formatPower, projectileShortName } from './format';
@@ -16,6 +18,7 @@ export interface HudCallbacks {
   onToggleMute: () => void;
   onOpenGuide: () => void;
   onCloseGuide: () => void;
+  onChooseTalent: (id: string) => void;
 }
 
 export interface HudExtra {
@@ -64,6 +67,14 @@ export class Hud {
   private readonly guideTabBtns = new Map<GuideTabId, HTMLButtonElement>();
   private activeGuideTab: GuideTabId = 'tutorial';
   private lastMuted = false;
+  private readonly shieldBox: HTMLDivElement;
+  private readonly shieldFill: HTMLDivElement;
+  private readonly shieldText: HTMLElement;
+  private readonly talentChipsRow: HTMLDivElement;
+  private talentChipsSig = '';
+  private readonly talentOverlay: HTMLDivElement;
+  private readonly talentCardsWrap: HTMLDivElement;
+  private talentPickerSig = '';
 
   constructor(parent: HTMLElement, callbacks: HudCallbacks) {
     this.callbacks = callbacks;
@@ -82,7 +93,22 @@ export class Hud {
     this.waveEl.className = 'ng-wave-line';
     this.peakEl = document.createElement('div');
     this.peakEl.className = 'ng-label';
-    left.append(this.countEl, label, this.waveEl, this.peakEl);
+    this.shieldBox = document.createElement('div');
+    this.shieldBox.className = 'ng-shield-box';
+    this.shieldBox.style.display = 'none';
+    this.shieldText = document.createElement('div');
+    this.shieldText.className = 'ng-shield-text';
+    const barTrack = document.createElement('div');
+    barTrack.className = 'ng-shield-track';
+    this.shieldFill = document.createElement('div');
+    this.shieldFill.className = 'ng-shield-fill';
+    barTrack.appendChild(this.shieldFill);
+    this.shieldBox.append(this.shieldText, barTrack);
+
+    this.talentChipsRow = document.createElement('div');
+    this.talentChipsRow.className = 'ng-talent-chips';
+    this.talentChipsRow.style.display = 'none';
+    left.append(this.countEl, label, this.waveEl, this.peakEl, this.shieldBox, this.talentChipsRow);
     this.root.appendChild(left);
 
     const rightTools = document.createElement('div');
@@ -230,7 +256,7 @@ export class Hud {
 
     const guideMenuBtn = document.createElement('button');
     guideMenuBtn.className = 'ng-btn-guide-menu';
-    guideMenuBtn.textContent = '图鉴与新手教程（我方 · 敌方 · 中立 · 技巧）';
+    guideMenuBtn.textContent = '图鉴与新手教程（我方 · 敌方 · 中立 · 天赋）';
     guideMenuBtn.addEventListener('click', () => this.callbacks.onOpenGuide());
     menuCard.appendChild(guideMenuBtn);
 
@@ -320,7 +346,7 @@ export class Hud {
     hTitle.textContent = '图鉴与新手教程';
     const hSub = document.createElement('div');
     hSub.className = 'ng-guide-subtitle';
-    hSub.textContent = '我方单位 · 敌方单位 · 中立单位 · 实战技巧（数值与当前游戏配置实时同步）';
+    hSub.textContent = '我方单位 · 敌方单位 · 中立单位 · 天赋构筑 · 新手教程（数值与配置实时同步）';
     titleWrap.append(hTitle, hSub);
     const closeX = document.createElement('button');
     closeX.className = 'ng-guide-close-x';
@@ -358,6 +384,127 @@ export class Hud {
     guidePanel.append(header, this.guideTabBar, this.guideBody, footer);
     this.guideOverlay.appendChild(guidePanel);
     this.root.appendChild(this.guideOverlay);
+
+    this.talentOverlay = document.createElement('div');
+    this.talentOverlay.className = 'ng-overlay ng-talent-overlay';
+    this.talentOverlay.style.display = 'none';
+    const talentPanel = document.createElement('div');
+    talentPanel.className = 'ng-talent-panel';
+    talentPanel.setAttribute('role', 'dialog');
+    talentPanel.setAttribute('aria-modal', 'true');
+    talentPanel.setAttribute('aria-label', '战术天赋三选一');
+    const tTitle = document.createElement('div');
+    tTitle.className = 'ng-talent-title';
+    tTitle.textContent = '战术天赋 · 三选一';
+    const tSub = document.createElement('div');
+    tSub.className = 'ng-talent-subtitle';
+    tSub.textContent =
+      'Boss 段突破奖励 · 点击卡片或按数字键 1 / 2 / 3 选择（选卡期间战斗世界已冻结）';
+    this.talentCardsWrap = document.createElement('div');
+    this.talentCardsWrap.className = 'ng-talent-cards';
+    talentPanel.append(tTitle, tSub, this.talentCardsWrap);
+    this.talentOverlay.appendChild(talentPanel);
+    this.root.appendChild(this.talentOverlay);
+  }
+
+  hideTalentPicker(): void {
+    this.talentPickerSig = '';
+    this.talentOverlay.style.display = 'none';
+  }
+
+  syncTalentPicker(world: World): void {
+    const ids = world.pendingTalentChoices;
+    if (ids.length === 0) {
+      this.hideTalentPicker();
+      return;
+    }
+    const sig = ids.map((id) => `${id}:${(world.talentStacks[id] ?? 0) + 1}`).join('|');
+    if (sig === this.talentPickerSig) return;
+    this.talentPickerSig = sig;
+    this.talentCardsWrap.replaceChildren();
+
+    ids.forEach((id, idx) => {
+      const def = getTalentDef(id);
+      const rar = RARITY_META[def.rarity];
+      const curLv = world.talentStacks[id] ?? 0;
+      const nextLv = curLv + 1;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `ng-talent-card ng-talent-rarity-${def.rarity}`;
+      btn.dataset.talentId = id;
+      btn.dataset.talentIndex = String(idx);
+      btn.style.borderColor = rar.color;
+
+      const top = document.createElement('div');
+      top.className = 'ng-talent-card-top';
+      const rarPill = document.createElement('span');
+      rarPill.className = 'ng-talent-rarity-pill';
+      rarPill.style.background = rar.color;
+      rarPill.textContent = rar.label;
+      const tagSpan = document.createElement('span');
+      tagSpan.className = 'ng-talent-tag';
+      tagSpan.textContent = TAG_LABEL[def.tag];
+      const keyBadge = document.createElement('span');
+      keyBadge.className = 'ng-talent-key';
+      keyBadge.textContent = `[${idx + 1}]`;
+      top.append(rarPill, tagSpan, keyBadge);
+
+      const title = document.createElement('div');
+      title.className = 'ng-talent-card-title';
+      title.textContent = def.name;
+
+      const lvLine = document.createElement('div');
+      lvLine.className = 'ng-talent-card-lv';
+      lvLine.style.color = def.color;
+      lvLine.textContent =
+        def.maxStacks >= 999
+          ? '补给卡 · 不限次数'
+          : curLv > 0
+            ? `已拥有 Lv.${curLv} → 升级至 Lv.${nextLv}（上限 ${def.maxStacks} 层）`
+            : `新能力 · Lv.1 / 上限 ${def.maxStacks} 层`;
+
+      const desc = document.createElement('div');
+      desc.className = 'ng-talent-card-desc';
+      desc.textContent = describeTalent(id, nextLv, world.talentBalance);
+
+      btn.append(top, title, lvLine, desc);
+      btn.addEventListener('click', () => this.callbacks.onChooseTalent(id));
+      this.talentCardsWrap.appendChild(btn);
+    });
+
+    this.talentOverlay.style.display = 'flex';
+  }
+
+  private syncTalentSideWidgets(world: World): void {
+    const maxS = effectiveShieldMax(world);
+    if (maxS > 0) {
+      this.shieldBox.style.display = 'block';
+      const ratio = Math.max(0, Math.min(1, world.blueShield / Math.max(1, maxS)));
+      this.shieldFill.style.width = `${(ratio * 100).toFixed(1)}%`;
+      this.shieldText.textContent = `能量护盾 ${Math.ceil(world.blueShield)}/${Math.round(maxS)}`;
+    } else {
+      this.shieldBox.style.display = 'none';
+    }
+
+    const entries = Object.entries(world.talentStacks).filter(
+      ([id, lv]) => lv > 0 && id !== 'supply',
+    );
+    const sig = entries.map(([id, lv]) => `${id}:${lv}`).join('|');
+    if (sig !== this.talentChipsSig) {
+      this.talentChipsSig = sig;
+      this.talentChipsRow.replaceChildren();
+      for (const [id, lv] of entries) {
+        const def = getTalentDef(id);
+        const chip = document.createElement('span');
+        chip.className = 'ng-talent-chip';
+        chip.style.borderColor = def.color;
+        chip.style.color = '#1e293b';
+        chip.textContent = `${def.short} Lv.${lv}`;
+        chip.title = `${def.name}（Lv.${lv}）\n${describeTalent(id, lv, world.talentBalance)}`;
+        this.talentChipsRow.appendChild(chip);
+      }
+    }
+    this.talentChipsRow.style.display = entries.length > 0 ? 'flex' : 'none';
   }
 
   setMutedLabel(muted: boolean): void {
@@ -424,6 +571,8 @@ export class Hud {
         ? `${anyExposed ? '双 Boss·虚弱窗口' : '双 Boss'} · ${Math.ceil(bossHp)}`
         : `${bossStateLabel(b0)} / ${Math.ceil(bossHp)}`
       : '已清空';
+
+    this.syncTalentSideWidgets(world);
 
     if (this.detailsOpen) {
       this.detailEls.gateGain.textContent = `+${formatPower(world.stats.gateGain)}`;

@@ -16,6 +16,7 @@ import {
   saveEndlessBest,
   saveMaxCleared,
 } from './ui/progress';
+import { talentIndexFromKeyCode } from './ui/talentKeys';
 import './ui/styles.css';
 
 type GameMode = 'menu' | 'playing' | 'paused' | 'over';
@@ -76,6 +77,13 @@ export class Game {
       onBackToMenu: () => this.backToMenu(),
       onOpenGuide: () => this.openGuide(),
       onCloseGuide: () => this.closeGuide(),
+      onChooseTalent: (id) => {
+        if (this.world.chooseTalent(id)) {
+          this.hud.hideTalentPicker();
+          this.input.clear();
+          this.lastNow = performance.now();
+        }
+      },
       onToggleMute: () => {
         this.sound.unlock();
         this.sound.muted = !this.sound.muted;
@@ -107,6 +115,20 @@ export class Game {
       }
       return;
     }
+    if (this.world.pendingTalentChoices.length > 0) {
+      if (e.repeat) return;
+      const idx = talentIndexFromKeyCode(e.code);
+      if (idx !== null) {
+        e.preventDefault();
+        this.chooseTalentByIndex(idx);
+        return;
+      }
+      if (shouldHandleRestartKey(e, this.mode)) {
+        this.sound.unlock();
+        this.restart();
+      }
+      return;
+    }
     if (shouldHandleRestartKey(e, this.mode)) {
       this.sound.unlock();
       this.restart();
@@ -119,6 +141,20 @@ export class Game {
   start(): void {
     this.lastNow = performance.now();
     this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  chooseTalentByIndex(idx: number): void {
+    const id = this.world.pendingTalentChoices[idx];
+    if (!id) return;
+    if (this.world.chooseTalent(id)) {
+      this.hud.hideTalentPicker();
+      this.input.clear();
+      this.lastNow = performance.now();
+    }
+  }
+
+  isTalentPickerOpen(): boolean {
+    return this.world.pendingTalentChoices.length > 0;
   }
 
   getWorld(): World {
@@ -249,6 +285,7 @@ export class Game {
     this.endlessNewRecord = false;
     this.guideOpen = false;
     this.hud.setGuideOpen(false);
+    this.hud.hideTalentPicker();
     this.mode = 'playing';
     this.lastNow = performance.now();
   }
@@ -263,7 +300,11 @@ export class Game {
       this.accumulator = Math.min(this.accumulator + frameDt, 0.1);
       const frameEvents: SimEvent[] = [];
       const speed = this.world.config.controls.moveSpeed;
-      while (this.accumulator >= FIXED_DT && this.world.phase === 'playing') {
+      while (
+        this.accumulator >= FIXED_DT &&
+        this.world.phase === 'playing' &&
+        this.world.pendingTalentChoices.length === 0
+      ) {
         const cmd = this.input.consume(FIXED_DT, speed);
         this.world.tick(FIXED_DT, cmd);
         frameEvents.push(...this.world.drainEvents());
@@ -287,8 +328,10 @@ export class Game {
         }
       }
       this.renderer.render(this.world, frameDt, frameEvents);
+      this.hud.syncTalentPicker(this.world);
     } else {
       this.renderer.render(this.world, 0, []);
+      this.hud.syncTalentPicker(this.world);
     }
 
     this.labels.update(this.world, (x, y, z) => this.renderer.projectToScreen(x, y, z));

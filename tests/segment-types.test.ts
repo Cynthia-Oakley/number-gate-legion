@@ -112,6 +112,7 @@ describe('四类段状态机与跨段衔接', () => {
 
     let guard = 0;
     while (w.segmentPhase !== 'intermission' && guard++ < 600) {
+      while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
       w.tick(DT, { dx: 0, dz: 0 });
     }
     expect(w.segmentPhase).toBe('intermission');
@@ -123,6 +124,7 @@ describe('四类段状态机与跨段衔接', () => {
 
     guard = 0;
     while (w.currentSegment < 2 && guard++ < 600) {
+      while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
       w.tick(DT, { dx: 0, dz: 0 });
     }
     const switchZ = w.anchorZ;
@@ -133,6 +135,7 @@ describe('四类段状态机与跨段衔接', () => {
     expect(Math.min(...seg2Gates.map((g) => g.z))).toBeGreaterThan(switchZ);
     expect(Math.min(...seg2Gates.map((g) => g.z))).toBeGreaterThan(switchZ - 1);
     for (let i = 0; i < 30; i++) {
+      while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
       w.tick(DT, { dx: 0, dz: 0 });
       expect(w.currentSegment).toBe(2);
     }
@@ -151,12 +154,15 @@ describe('四类段状态机与跨段衔接', () => {
       c.controls.autoAdvanceSpeed = 30;
     });
     w.anchorZ = s1.bossTriggerZ + 1;
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 });
     expect(w.segmentPhase).toBe('boss');
     expect(w.bosses.length).toBe(2);
 
     w.bosses[0].hp = 0;
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 });
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 });
     expect(w.bosses.length).toBe(1);
     expect(w.segmentPhase).toBe('boss');
@@ -174,7 +180,9 @@ describe('四类段状态机与跨段衔接', () => {
     });
     w.enemyShotCount = 2;
     w.bosses[0].hp = 0;
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 });
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 });
     expect(w.bosses.length).toBe(0);
     expect(w.segmentPhase).toBe('intermission');
@@ -182,13 +190,19 @@ describe('四类段状态机与跨段衔接', () => {
     expect(w.enemyShotCount).toBe(0);
 
     let guard = 0;
-    while (w.currentSegment < 2 && guard++ < 300) w.tick(DT, { dx: 0, dz: 0 });
+    while (w.currentSegment < 2 && guard++ < 300) {
+      while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
+      w.tick(DT, { dx: 0, dz: 0 });
+    }
     expect(w.currentSegment).toBe(2);
     w.anchorZ = s2.bossTriggerZ + 1;
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 });
     expect(w.bosses.length).toBe(1);
     w.bosses[0].hp = 0;
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 });
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 });
     expect(w.phase).toBe('victory');
   });
@@ -210,6 +224,7 @@ describe('四类段状态机与跨段衔接', () => {
     let maxSegSeen = 1;
     for (let i = 0; i < 60 * 90 && w.currentSegment < 10; i++) {
       for (const b of w.bosses) b.hp = 0;
+      while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
       w.tick(DT, { dx: 0, dz: 0 });
       maxSegSeen = Math.max(maxSegSeen, w.currentSegment);
       expect(w.phase).not.toBe('victory');

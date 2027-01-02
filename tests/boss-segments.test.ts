@@ -66,6 +66,8 @@ describe('Boss 缠斗状态机与纯横向躲锤', () => {
     w.anchorZ = 0;
     w.spawnBlue(5, 0, 0);
     const boss = w.spawnBoss(0, 20, 1000, 1, 12);
+
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     for (let i = 0; i < 60 * 5 && boss.state === 'approach'; i++) w.tick(DT, { dx: 0, dz: 0 });
     expect(boss.state).toBe('windup');
     expect(Math.abs(boss.z - w.anchorZ)).toBeLessThanOrEqual(w.config.boss.slamTriggerDist + 1e-3);
@@ -86,12 +88,15 @@ describe('Boss 缠斗状态机与纯横向躲锤', () => {
     w.bz[1] = 0;
     w.bhp[1] = w.config.archer.hp * w.config.tier.mergeK ** 2;
     const boss = w.spawnBoss(0, 4, 5000, 1, 12);
+
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     for (let i = 0; i < 30 && boss.state !== 'windup'; i++) w.tick(DT, { dx: 0, dz: 0 });
     expect(boss.state).toBe('windup');
     // 玩家横向往左（+X）逃跑，两兵初始都近圈，Lv1 兵跑掉，Lv3 兵被人为留在圈内检验血量
     for (let t = 0; t < Math.ceil(w.config.boss.windup * 60) + 5; t++) {
       w.bx[1] = boss.lockX + 0.3; // 固定 Lv3 兵在圈内
       w.bz[1] = boss.lockZ;
+      while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
       w.tick(DT, { dx: 14 / 60, dz: 0 });
       w.drainEvents();
     }
@@ -121,6 +126,7 @@ describe('Boss 缠斗状态机与纯横向躲锤', () => {
       const maxTicks = Math.ceil(w.config.boss.windup * 60) - 1;
       let escaped = false;
       for (let t = 0; t < maxTicks; t++) {
+        while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
         w.tick(DT, { dx: (dir * w.config.controls.moveSpeed) / 60, dz: 0 });
         if (Math.abs(w.anchorX - boss.lockX) > w.config.boss.slamRadius) escaped = true;
       }
@@ -137,10 +143,13 @@ describe('segments.ts 分段里程推进与关卡胜负', () => {
     w.bosses.length = 0;
     const s1 = w.level.segments[0];
     w.anchorZ = s1.bossTriggerZ + 5; // 模拟前推越过触发线
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 });
     expect(w.bosses.length).toBe(1);
     expect(w.bosses[0].hp).toBe(100000);
     expect(w.segmentPhase).toBe('boss');
+
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     for (let i = 0; i < 120; i++) w.tick(DT, { dx: 0, dz: 0 });
     expect(w.anchorZ).toBeLessThanOrEqual(s1.playerHoldZ + 1e-6);
     expect(w.bosses.length).toBe(1);
@@ -154,12 +163,15 @@ describe('segments.ts 分段里程推进与关卡胜负', () => {
       c.boss.speed = 0;
     });
     w.anchorZ = segs[0].bossTriggerZ + 1;
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 });
     expect(w.segmentPhase).toBe('boss');
     expect(w.bosses.length).toBe(1);
 
     w.bosses[0].hp = 0;
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 }); // updateCombat 清死 Boss
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 }); // updateSegments 观察段 Boss 消失
     expect(w.bosses.length).toBe(0);
     expect(w.redCount).toBe(0); // 残余红兵被清理
@@ -167,6 +179,7 @@ describe('segments.ts 分段里程推进与关卡胜负', () => {
     expect(w.segmentPhase).toBe('intermission');
     expect(w.anchorHoldZ).toBeNull();
 
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     for (let i = 0; i < 60; i++) w.tick(DT, { dx: 0, dz: 0 });
     expect(w.currentSegment).toBe(2);
     expect(w.segmentPhase).toBe('approach');
@@ -174,11 +187,14 @@ describe('segments.ts 分段里程推进与关卡胜负', () => {
 
     // 推进到第 2 段 Boss 并击杀
     w.anchorZ = segs[1].bossTriggerZ + 1;
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 });
     expect(w.segmentPhase).toBe('boss');
     expect(w.bosses.length).toBe(1);
     w.bosses[0].hp = 0;
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 });
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 });
     expect(w.phase).toBe('victory');
     expect(w.bossesKilled).toBe(2);
@@ -197,9 +213,11 @@ describe('segments.ts 分段里程推进与关卡胜负', () => {
     w.anchorZ = 80; // 远在 bossTriggerZ=30 之前/之后？直接设为 25 以下并手动关闭段生成干扰
     w.anchorZ = 10;
     w.level.segments[0].bossTriggerZ = 500; // 拉长本段测试清理
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 });
     expect(w.gates.some((g) => g.z === 3)).toBe(true);
     w.anchorZ = 60; // z=3 距锚点 57 > despawnBehind=20
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 });
     expect(w.gates.every((g) => g.z >= w.anchorZ - 20)).toBe(true);
     expect(w.pillars.every((p) => p.z >= w.anchorZ - 20)).toBe(true);
@@ -208,6 +226,7 @@ describe('segments.ts 分段里程推进与关卡胜负', () => {
   it('蓝兵全灭判负且不被同段胜利覆盖', () => {
     const w = segWorld([makeSegment(1, 0, 100000)]);
     w.blueCount = 0;
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 });
     expect(w.phase).toBe('defeat');
   });
@@ -227,7 +246,9 @@ describe('Boss 狂暴计时（杜绝无限拉锯平局）', () => {
     boss.state = 'recover';
     boss.timer = 0.01;
     boss.elapsed = 11; // 已超过狂暴阈值
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 }); // recover 结束回 approach
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 }); // approach 立即触发 windup
     expect(boss.state).toBe('windup');
     expect(boss.timer).toBeLessThanOrEqual(w.config.boss.windup * 0.5 + 1e-6);
@@ -241,6 +262,7 @@ describe('Boss 狂暴计时（杜绝无限拉锯平局）', () => {
     w.blueCount = 0;
     w.spawnBlue(2, 0, 0);
     const boss = w.spawnBoss(0, 6, 999999, 1, 12);
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     w.tick(DT, { dx: 0, dz: 0 });
     expect(boss.state).toBe('windup');
     expect(boss.timer).toBeGreaterThan(w.config.boss.windup - 0.05);
@@ -259,6 +281,8 @@ describe('Boss 硬直期横向追身', () => {
     const boss = w.spawnBoss(0, 10, 9999, 1, 12);
     boss.state = 'recover';
     boss.timer = 1.0;
+
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     for (let i = 0; i < 15; i++) w.tick(DT, { dx: 0, dz: 0 });
     expect(boss.x).toBeGreaterThan(0.5);
     expect(boss.x).toBeLessThanOrEqual(5);
@@ -269,6 +293,8 @@ describe('Boss 硬直期横向追身', () => {
     boss.lockZ = w.anchorZ;
     const xLocked = boss.x;
     w.anchorX = -4;
+
+    while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
     for (let i = 0; i < 10; i++) w.tick(DT, { dx: 0, dz: 0 });
     expect(boss.x).toBeCloseTo(xLocked, 6);
   });
@@ -293,6 +319,7 @@ describe('Boss 战持续红兵增援压力', () => {
     const beforeRed = w.redCount;
     for (let t = 0; t < 6; t++) {
       w.bmelee.fill(999);
+      while (w.pendingTalentChoices.length > 0) w.chooseTalent(w.pendingTalentChoices[0]);
       w.tick(DT, { dx: 0, dz: 0 });
     }
     expect(w.redCount).toBeGreaterThan(beforeRed);

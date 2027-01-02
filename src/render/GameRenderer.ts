@@ -69,6 +69,22 @@ export class GameRenderer {
   private readonly freezeHazardMesh: THREE.InstancedMesh;
   private readonly meteorHazardMesh: THREE.InstancedMesh;
   private readonly meteorInnerMesh: THREE.InstancedMesh;
+  private readonly chainLines: Array<{
+    line: THREE.Line;
+    mat: THREE.LineBasicMaterial;
+    age: number;
+    life: number;
+  }> = [];
+  private chainCursor = 0;
+  private readonly floatSprites: Array<{
+    sprite: THREE.Sprite;
+    mat: THREE.SpriteMaterial;
+    age: number;
+    active: boolean;
+  }> = [];
+  private floatCursor = 0;
+  private readonly floatTexCache = new Map<string, THREE.CanvasTexture>();
+  private readonly shieldBubble: THREE.Mesh;
   private readonly bridgeMesh: THREE.Mesh;
   private readonly curbMeshes: THREE.Mesh[] = [];
   private readonly seamMeshes: THREE.Mesh[] = [];
@@ -320,6 +336,44 @@ export class GameRenderer {
     this.meteorHazardMesh = mkHazardPool(0xe63232, 0.22);
     this.meteorInnerMesh = mkHazardPool(0xff2020, 0.55);
 
+    for (let i = 0; i < 24; i++) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+      const mat = new THREE.LineBasicMaterial({
+        color: 0xc4b5fd,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+      });
+      const line = new THREE.Line(geo, mat);
+      line.frustumCulled = false;
+      line.visible = false;
+      this.scene.add(line);
+      this.chainLines.push({ line, mat, age: 0, life: 0.22 });
+    }
+
+    for (let i = 0; i < 20; i++) {
+      const mat = new THREE.SpriteMaterial({ transparent: true, depthWrite: false, opacity: 1 });
+      const sprite = new THREE.Sprite(mat);
+      sprite.visible = false;
+      sprite.scale.set(2.6, 1.3, 1);
+      this.scene.add(sprite);
+      this.floatSprites.push({ sprite, mat, age: 0, active: false });
+    }
+
+    this.shieldBubble = new THREE.Mesh(
+      new THREE.CylinderGeometry(1, 1, 1.2, 36, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.18,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    this.shieldBubble.visible = false;
+    this.scene.add(this.shieldBubble);
+
     window.addEventListener('resize', this.resize);
     this.resize();
   }
@@ -404,6 +458,66 @@ export class GameRenderer {
     r.active = true;
   }
 
+  private getFloatTex(text: string): THREE.CanvasTexture {
+    const key = text;
+    const cached = this.floatTexCache.get(key);
+    if (cached) return cached;
+    if (this.floatTexCache.size > 180) {
+      for (const t of this.floatTexCache.values()) t.dispose();
+      this.floatTexCache.clear();
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = 192;
+    canvas.height = 96;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.font = 'bold 52px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = '#5b2100';
+      ctx.strokeText(text, 96, 50);
+      ctx.fillStyle = '#ffe14d';
+      ctx.fillText(text, 96, 50);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    this.floatTexCache.set(key, tex);
+    return tex;
+  }
+
+  private spawnCritText(x: number, z: number, value: number): void {
+    const text =
+      value >= 100000
+        ? `${(value / 1000).toFixed(0)}k`
+        : value >= 10000
+          ? `${(value / 1000).toFixed(1)}k`
+          : String(Math.max(1, Math.round(value)));
+    const item = this.floatSprites[this.floatCursor];
+    this.floatCursor = (this.floatCursor + 1) % this.floatSprites.length;
+    item.mat.map = this.getFloatTex(text);
+    item.mat.needsUpdate = true;
+    item.mat.opacity = 1;
+    item.sprite.position.set(x + (this.rand() - 0.5) * 0.6, 1.6, z);
+    item.sprite.visible = true;
+    item.age = 0;
+    item.active = true;
+  }
+
+  private spawnLightning(x1: number, z1: number, x2: number, z2: number): void {
+    const item = this.chainLines[this.chainCursor];
+    this.chainCursor = (this.chainCursor + 1) % this.chainLines.length;
+    const mx = (x1 + x2) / 2 + (this.rand() - 0.5) * 1.4;
+    const mz = (z1 + z2) / 2 + (this.rand() - 0.5) * 1.4;
+    const pos = item.line.geometry.getAttribute('position') as THREE.BufferAttribute;
+    pos.setXYZ(0, x1, 0.8, z1);
+    pos.setXYZ(1, mx, 1.15, mz);
+    pos.setXYZ(2, x2, 0.8, z2);
+    pos.needsUpdate = true;
+    item.mat.opacity = 0.95;
+    item.age = 0;
+    item.line.visible = true;
+  }
+
   private consumeEvents(events: readonly SimEvent[]): void {
     for (const ev of events) {
       if (ev.type === 'gate') {
@@ -429,7 +543,27 @@ export class GameRenderer {
         this.spawnBurst(ev.x, 0.5, ev.z, 25, 0xf2efe8, 7, 0.55, 1.5);
         this.spawnRing(ev.x, ev.z, 0x8f8a80, ev.radius * 1.15, 0.42, 0.8);
       } else if (ev.type === 'arrowHit') {
-        this.spawnBurst(ev.x, 0.5, ev.z, 3, projectileColor(ev.kind, 1), 3.0, 0.18);
+        this.spawnBurst(
+          ev.x,
+          0.5,
+          ev.z,
+          ev.crit ? 7 : 3,
+          ev.crit ? 0xffe14d : projectileColor(ev.kind, 1),
+          ev.crit ? 5 : 3.0,
+          0.22,
+        );
+        if (ev.crit) this.spawnCritText(ev.x, ev.z, ev.value ?? 0);
+      } else if (ev.type === 'chainLightning') {
+        this.spawnLightning(ev.x1, ev.z1, ev.x2, ev.z2);
+        this.spawnBurst(ev.x2, 0.7, ev.z2, 4, 0xc4b5fd, 3.5, 0.2);
+      } else if (ev.type === 'blastBurst') {
+        this.spawnRing(ev.x, ev.z, 0xff8c1a, ev.radius, 0.3);
+        this.spawnBurst(ev.x, 0.5, ev.z, 10, 0xff9f43, 5.5, 0.35);
+      } else if (ev.type === 'shieldPulse') {
+        this.spawnRing(ev.x, ev.z, 0x38bdf8, ev.radius, 0.42);
+        this.spawnRing(ev.x, ev.z, 0x7dd3fc, ev.radius * 0.85, 0.36);
+        this.spawnBurst(ev.x, 0.6, ev.z, 20, 0x7dd3fc, 8, 0.45);
+        this.shake = Math.max(this.shake, 0.16);
       } else if (ev.type === 'meteorBurst') {
         this.spawnBurst(ev.x, 0.5, ev.z, 26, 0xff6a2a, 8, 0.6);
         this.spawnRing(ev.x, ev.z, 0xff6a2a, ev.radius * 1.2, 0.35);
@@ -850,6 +984,43 @@ export class GameRenderer {
       r.mesh.material.opacity = (1 - t) * 0.85;
     }
 
+    for (const cl of this.chainLines) {
+      if (!cl.line.visible) continue;
+      cl.age += dt;
+      if (cl.age >= cl.life) {
+        cl.line.visible = false;
+        continue;
+      }
+      cl.mat.opacity = (1 - cl.age / cl.life) * 0.95;
+    }
+
+    for (const ft of this.floatSprites) {
+      if (!ft.active) continue;
+      ft.age += dt;
+      if (ft.age >= 0.75) {
+        ft.active = false;
+        ft.sprite.visible = false;
+        continue;
+      }
+      const p = ft.age / 0.75;
+      ft.sprite.position.y = 1.6 + p * 2.2;
+      ft.mat.opacity = 1 - p * p;
+    }
+
+    const maxShield = world.mods.shieldMaxFlat + blueEqForShield(world) * world.mods.shieldPoolPerE;
+    if (world.mods.shieldEnabled && world.blueShield > 0.5 && world.blueCount > 0) {
+      const n = Math.max(1, world.blueCount);
+      const radius = Math.min(8.2, Math.max(2.3, 1.8 + Math.sqrt(n) * 0.52));
+      this.shieldBubble.visible = true;
+      this.shieldBubble.position.set(world.anchorX, 0.6, world.anchorZ + 0.6);
+      this.shieldBubble.scale.set(radius, 1, radius * 0.82);
+      const ratio = maxShield > 0 ? Math.min(1, world.blueShield / maxShield) : 0;
+      const mat = this.shieldBubble.material as THREE.MeshBasicMaterial;
+      mat.opacity = 0.1 + ratio * 0.14 + Math.sin(this.elapsed * 6) * 0.03;
+    } else {
+      this.shieldBubble.visible = false;
+    }
+
     for (const c of this.corpses) {
       if (!c.active) continue;
       c.age += dt;
@@ -918,6 +1089,12 @@ export class GameRenderer {
     this.freezeHazardMesh.count = 0;
     this.meteorHazardMesh.count = 0;
     this.meteorInnerMesh.count = 0;
+    for (const cl of this.chainLines) cl.line.visible = false;
+    for (const ft of this.floatSprites) {
+      ft.active = false;
+      ft.sprite.visible = false;
+    }
+    this.shieldBubble.visible = false;
     for (const m of this.redMeshes) m.count = 0;
     this.enemyShotMesh.count = 0;
     for (const r of this.rings) {
@@ -939,6 +1116,8 @@ export class GameRenderer {
     this.resetVisuals();
     for (const tex of this.gateTexCache.values()) tex.dispose();
     this.gateTexCache.clear();
+    for (const tex of this.floatTexCache.values()) tex.dispose();
+    this.floatTexCache.clear();
     this.gateBoxGeo.dispose();
     this.gatePlaneGeo.dispose();
     this.renderer.dispose();
@@ -967,4 +1146,11 @@ function disposeTree(
 
 function bcfgRadius(world: World): number {
   return world.config.boss.slamRadius;
+}
+
+function blueEqForShield(world: World): number {
+  const K = world.config.tier.mergeK;
+  let eq = 0;
+  for (let i = 0; i < world.blueCount; i++) eq += K ** (Math.max(1, world.btier[i] || 1) - 1);
+  return eq;
 }

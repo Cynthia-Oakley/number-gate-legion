@@ -1,6 +1,12 @@
 import { BALANCE, type BalanceConfig } from '../config/balance';
 import { LEVEL_CURVE, type LevelConfig, type LevelCurveConfig } from '../config/levels';
 import {
+  computeRunModifiers,
+  type RunModifiers,
+  TALENT_BALANCE,
+  type TalentBalanceConfig,
+} from '../config/talents';
+import {
   generateEndlessSegment,
   generateLevelConfig,
   initialBluePower,
@@ -23,6 +29,7 @@ import {
   spawnRedGroupBudget,
   spawnRedGroupExact,
 } from './systems/squad';
+import { chooseTalentInWorld, updateTalents } from './systems/talents';
 import {
   type BossKind,
   type BossState,
@@ -49,6 +56,7 @@ export interface WorldOptions {
   curve?: LevelCurveConfig;
   levelConfig?: LevelConfig;
   runMode?: RunMode;
+  talentBalance?: TalentBalanceConfig;
 }
 
 export interface WorldStats {
@@ -90,6 +98,17 @@ export class World {
   anchorHoldZ: number | null = null;
   anchorX: number;
   anchorZ: number;
+
+  readonly talentBalance: TalentBalanceConfig;
+  talentStacks: Record<string, number> = {};
+  pendingTalentChoices: string[] = [];
+  mods: RunModifiers;
+  blueShield = 0;
+  shieldNoHitTimer = 999;
+  shieldPulseCooldown = 0;
+  frenzyCount = 0;
+  frenzyTimer = 0;
+  frenzyTrackRedKilled = 0;
 
   blueCount = 0;
   redCount = 0;
@@ -169,6 +188,7 @@ export class World {
     let canonicalInitialPower: number | null = null;
     let curve: LevelCurveConfig = LEVEL_CURVE;
     let runMode: RunMode = 'levels';
+    let talentBalance: TalentBalanceConfig = TALENT_BALANCE;
 
     if ('segments' in optionsOrLevel) {
       levelCfg = structuredClone(optionsOrLevel);
@@ -183,6 +203,7 @@ export class World {
       seedValue = optionsOrLevel.seed ?? levelSeed(levelNumber);
       seed = seedValue;
       config = optionsOrLevel.config ?? BALANCE;
+      talentBalance = optionsOrLevel.talentBalance ?? TALENT_BALANCE;
       if (optionsOrLevel.levelConfig) {
         levelCfg = structuredClone(optionsOrLevel.levelConfig);
       } else if (runMode === 'endless') {
@@ -214,6 +235,8 @@ export class World {
     this.seed = seed;
     this.rng = createRng(seed);
     this.weaponLevel = weaponLevel;
+    this.talentBalance = talentBalance;
+    this.mods = computeRunModifiers(this.talentStacks, this.talentBalance);
     this.anchorX = this.level.anchorStart.x;
     this.anchorZ = this.level.anchorStart.z;
 
@@ -546,8 +569,13 @@ export class World {
     return out;
   }
 
+  chooseTalent(id: string): boolean {
+    return chooseTalentInWorld(id, this);
+  }
+
   tick(dt: number, input: InputCommand): void {
     if (this.phase !== 'playing') return;
+    if (this.pendingTalentChoices.length > 0) return;
     this.time += dt;
     this.tickDamageAccum = 0;
 
@@ -557,6 +585,7 @@ export class World {
     updateEnemyShots(dt, this);
     if (this.blueCount > 0 && this.phase === 'playing') updateBosses(dt, this);
     updateHazards(dt, this);
+    updateTalents(dt, this);
     updateSegments(dt, this);
 
     this.flushTickDamage();
