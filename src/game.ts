@@ -43,6 +43,7 @@ export class Game {
   private runMode: RunMode = 'levels';
   private endlessBest: EndlessBest = { bestSegment: 0, bestBossKills: 0 };
   private endlessNewRecord = false;
+  private guideOpen = false;
 
   constructor(container: HTMLElement, seed = 12345) {
     this.container = container;
@@ -73,6 +74,8 @@ export class Game {
       onSelectRunMode: (mode) => this.selectRunMode(mode),
       onNextLevel: () => this.nextLevel(),
       onBackToMenu: () => this.backToMenu(),
+      onOpenGuide: () => this.openGuide(),
+      onCloseGuide: () => this.closeGuide(),
       onToggleMute: () => {
         this.sound.unlock();
         this.sound.muted = !this.sound.muted;
@@ -97,6 +100,13 @@ export class Game {
   };
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (this.guideOpen) {
+      if (!e.repeat && e.code === 'Escape') {
+        e.preventDefault();
+        this.closeGuide();
+      }
+      return;
+    }
     if (shouldHandleRestartKey(e, this.mode)) {
       this.sound.unlock();
       this.restart();
@@ -142,6 +152,24 @@ export class Game {
       this.lastNow = performance.now();
       this.input.clear();
     }
+  }
+
+  isGuideOpen(): boolean {
+    return this.guideOpen;
+  }
+
+  openGuide(): void {
+    if (this.mode === 'playing') this.pause();
+    this.guideOpen = true;
+    this.input.clear();
+    this.hud.setGuideOpen(true);
+  }
+
+  closeGuide(): void {
+    this.guideOpen = false;
+    this.hud.setGuideOpen(false);
+    this.input.clear();
+    this.lastNow = performance.now();
   }
 
   getRunMode(): RunMode {
@@ -219,6 +247,8 @@ export class Game {
     this.accumulator = 0;
     this.runDuration = 0;
     this.endlessNewRecord = false;
+    this.guideOpen = false;
+    this.hud.setGuideOpen(false);
     this.mode = 'playing';
     this.lastNow = performance.now();
   }
